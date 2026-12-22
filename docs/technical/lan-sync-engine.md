@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: built and tested on in-memory storage. The app does not use it yet. Part of the [LAN sync design](./lan-sync-design.md).
+> Status: built and used by the PC and Android apps. Part of the [LAN sync design](./lan-sync-design.md).
 
 Code: `packages/chatbox-core/src/sync/engine/`. The engine gives changed chats a version, compares both devices, exchanges what differs and applies the result. It contains no network code: the phone gets a `send` function, the PC a `handle` function.
 

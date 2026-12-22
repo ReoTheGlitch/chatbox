@@ -27,6 +27,7 @@
 | [应用内的局域网同步](./lan-sync-app.md) | 同步写入的加锁、忙碌判断、编辑保护、列表与界面刷新、启动修复及已知限制（英文） |
 | [局域网同步连接](./lan-sync-connection.md) | 配对、证书固定、请求协议、PC 监听端的安全限制与测试范围（英文） |
 | [局域网同步界面与自动同步](./lan-sync-screens.md) | 使用步骤、自动同步时机、批量删除确认、早期版本恢复与已知限制（英文） |
+| [免安装 Windows 版](./lan-sync-windows.md) | 生成 Windows 文件夹版的脚本、使用说明与测试范围（英文） |
 | [Android 应用](./android-app.md) | 本 fork 的 Android 构建、签名与更新、原生插件、隐私边界与测试记录（英文） |
 | [DeepSeek 对话导入](./deepseek-import.md) | ZIP/链接双入口、分支与附件转换和部分导入边界 |
 | [工具步间上下文压缩](./mid-run-compaction.md) | 生成分段、分支归属、摘要边界与步间上下文替换 |

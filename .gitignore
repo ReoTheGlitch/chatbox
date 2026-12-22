@@ -211,3 +211,4 @@ tmp_*.*
 
 # Built phone apps
 release/android/
+release/windows/
