@@ -13,8 +13,8 @@ export const VERSION_RECORD_LIMITS = {
   idLength: 128,
   hashLength: 256,
   heads: 64,
-  history: 20_000,
-  merged: 20_000,
+  history: 200_000,
+  merged: 200_000,
 } as const
 
 export interface VersionRecord {

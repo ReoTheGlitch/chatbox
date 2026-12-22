@@ -2,6 +2,7 @@ export { compareSiblingOrder, type ThreadLink, ThreadLinks, ThreadLinksBuilder }
 export * from './capacitor-compatible-schema'
 export * from './memory-session-record-store'
 export * from './memory-session-row-store'
+export * from './memory-session-sync-store'
 export * from './session-branch-preview'
 export * from './session-branch-reader'
 export {

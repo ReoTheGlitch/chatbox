@@ -133,6 +133,16 @@ function validateCommit(sessionId: string, threads: ThreadRow[], commit: Session
   }
 }
 
+/** One session inside `InMemorySessionRowStore.transact`. */
+export interface MemorySessionRowTransaction {
+  revision(): number | null
+  /** True only after `deleteRows` removed a session with a revision, until rows are published again. */
+  deleted(): boolean
+  snapshot(): SessionRowSnapshot | null
+  replace(snapshot: SessionRowSnapshot): void
+  delete(): void
+}
+
 /**
  * In-memory `SessionRowStorePort`. Every operation builds the next
  * state before publishing it, so a rejected row leaves the store untouched the
@@ -148,6 +158,7 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
   private readonly threadSummaryIndex = new Map<string, ThreadRow[]>()
   private readonly sessions = new Map<string, SessionRowState>()
   private readonly revisions = new Map<string, number>()
+  private readonly tombstones = new Set<string>()
   private readonly payloadBytes = new Map<string, Map<string, number>>()
   private readonly orderedThreads = new Map<string, ThreadRow[]>()
   /** Session resource libraries; independent of message rows and removed only with the session. */
@@ -419,11 +430,15 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
   }
 
   readSnapshot(sessionId: string): Promise<SessionRowSnapshot | null> {
+    return Promise.resolve(this.currentSnapshot(sessionId))
+  }
+
+  private currentSnapshot(sessionId: string): SessionRowSnapshot | null {
     const state = this.sessions.get(sessionId)
     if (!state) {
-      return Promise.resolve(null)
+      return null
     }
-    return Promise.resolve({
+    return {
       rows: {
         sessionId,
         threads: [...state.threads.values()].map((thread) => clone(thread)),
@@ -431,7 +446,7 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
       },
       record: clone(state.record),
       revision: state.revision,
-    })
+    }
   }
 
   async readThreadsPage(request: SessionThreadPageRequest): Promise<SessionThreadPage | null> {
@@ -651,13 +666,22 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
   }
 
   writeRows(snapshot: SessionRowSnapshot, expectedRevision?: number | null): Promise<void> {
+    try {
+      this.replaceRows(snapshot, expectedRevision)
+      return Promise.resolve()
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  private replaceRows(snapshot: SessionRowSnapshot, expectedRevision?: number | null): void {
     const { rows, record, revision } = snapshot
     if (!rows.sessionId) {
-      return Promise.reject(new SessionRowStoreError('write-rows', new Error('rows are missing a sessionId')))
+      throw new SessionRowStoreError('write-rows', new Error('rows are missing a sessionId'))
     }
     const actualRevision = this.revisions.get(rows.sessionId) ?? null
     if (expectedRevision !== undefined && actualRevision !== expectedRevision) {
-      return Promise.reject(new SessionRowConflictError(rows.sessionId, expectedRevision, actualRevision))
+      throw new SessionRowConflictError(rows.sessionId, expectedRevision, actualRevision)
     }
     let next: SessionRowCollections
     try {
@@ -665,7 +689,7 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
       next = buildState(rows.threads, rows.messages, rows.sessionId)
       projectMemoryRows(next.messages, next.threads)
     } catch (error) {
-      return Promise.reject(new SessionRowStoreError('write-rows', error, rows.sessionId))
+      throw new SessionRowStoreError('write-rows', error, rows.sessionId)
     }
     this.replacePayloadIds(
       rows.sessionId,
@@ -675,7 +699,6 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
     // A bulk replacement keeps every registered entry but must be verified again against its rows.
     const library = this.resourceLibraries.get(rows.sessionId)
     if (library) library.verifiedRevision = null
-    return Promise.resolve()
   }
 
   applyDiff(
@@ -793,14 +816,21 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
   }
 
   deleteRows(sessionId: string, expectedRevision?: number | null): Promise<void> {
+    try {
+      this.removeRows(sessionId, expectedRevision)
+      return Promise.resolve()
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  private removeRows(sessionId: string, expectedRevision?: number | null): void {
     const actualRevision = this.revisions.get(sessionId) ?? null
     if (expectedRevision !== undefined && actualRevision !== expectedRevision) {
-      return Promise.reject(new SessionRowConflictError(sessionId, expectedRevision, actualRevision))
+      throw new SessionRowConflictError(sessionId, expectedRevision, actualRevision)
     }
     if (actualRevision === Number.MAX_SAFE_INTEGER) {
-      return Promise.reject(
-        new SessionRowStoreError('delete-rows', new Error('session row revision is exhausted'), sessionId)
-      )
+      throw new SessionRowStoreError('delete-rows', new Error('session row revision is exhausted'), sessionId)
     }
     this.sessions.delete(sessionId)
     this.replacePayloadIds(sessionId, new Map())
@@ -811,8 +841,69 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
     this.orderedThreads.delete(sessionId)
     this.payloadBytes.delete(sessionId)
     this.resourceLibraries.delete(sessionId)
-    if (actualRevision !== null) this.revisions.set(sessionId, actualRevision + 1)
-    return Promise.resolve()
+    if (actualRevision !== null) {
+      this.revisions.set(sessionId, actualRevision + 1)
+      this.tombstones.add(sessionId)
+    }
+  }
+
+  /** For the in-memory sync store: every session with rows or a revision, without reading its rows. */
+  listRowStates(): Array<{ sessionId: string; revision: number; rowState: 'present' | 'deleted' | 'missing' }> {
+    return [...this.revisions].map(([sessionId, revision]) => ({
+      sessionId,
+      revision,
+      rowState: this.sessions.has(sessionId) ? 'present' : this.tombstones.has(sessionId) ? 'deleted' : 'missing',
+    }))
+  }
+
+  /**
+   * For the in-memory sync store: runs `work` as one unit, restoring this session's rows if it throws.
+   * Synchronous, so no other write can come in between.
+   */
+  transact<Value>(sessionId: string, work: (tx: MemorySessionRowTransaction) => Value): Value {
+    const restore = this.checkpoint(sessionId)
+    try {
+      return work({
+        revision: () => this.revisions.get(sessionId) ?? null,
+        deleted: () => this.tombstones.has(sessionId),
+        snapshot: () => this.currentSnapshot(sessionId),
+        replace: (snapshot) => this.replaceRows(snapshot),
+        delete: () => this.removeRows(sessionId),
+      })
+    } catch (error) {
+      restore()
+      throw error
+    }
+  }
+
+  private checkpoint(sessionId: string): () => void {
+    const maps = [
+      this.sessions,
+      this.revisions,
+      this.payloadIds,
+      this.statusIndex,
+      this.pausedIndex,
+      this.childrenIndex,
+      this.threadSummaryIndex,
+      this.payloadBytes,
+      this.orderedThreads,
+      this.resourceLibraries,
+    ] as Map<string, unknown>[]
+    const saved = maps.map((map) => ({ map, present: map.has(sessionId), value: map.get(sessionId) }))
+    const library = this.resourceLibraries.get(sessionId)
+    const verifiedRevision = library?.verifiedRevision ?? null
+    const tombstone = this.tombstones.has(sessionId)
+    const tokens = new Map(this.textTokenResults)
+    return () => {
+      for (const { map, present, value } of saved) {
+        if (present) map.set(sessionId, value)
+        else map.delete(sessionId)
+      }
+      if (library) library.verifiedRevision = verifiedRevision
+      if (tombstone) this.tombstones.add(sessionId)
+      else this.tombstones.delete(sessionId)
+      for (const [key, value] of tokens) this.textTokenResults.set(key, value)
+    }
   }
 
   hasRows(sessionId: string): Promise<boolean> {
@@ -848,6 +939,7 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
     this.orderedThreads.clear()
     this.payloadBytes.clear()
     this.revisions.clear()
+    this.tombstones.clear()
     this.resourceLibraries.clear()
   }
 
@@ -903,6 +995,7 @@ export class InMemorySessionRowStore implements SessionRowStorePort {
 
   private publish(sessionId: string, state: SessionRowState): void {
     this.revisions.set(sessionId, state.revision)
+    this.tombstones.delete(sessionId)
     if (state.threads.size === 0 && state.messages.size === 0) {
       this.sessions.delete(sessionId)
       this.payloadBytes.delete(sessionId)

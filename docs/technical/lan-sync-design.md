@@ -109,7 +109,7 @@ A conflict copy keeps the exact title. Renaming it would count as an edit and ca
 
 Each planned write names the state it expects. Storage checks the chat's revision and version record inside the write; if either changed, the plan is dropped and made again.
 
-History grows by one entry for each change that is synced and is never trimmed. The limit of 20,000 entries could be reached within a year by a chat synced after every reply, so step 2 stores entries as separate rows, sends them only for chats that differ, and raises the limit.
+History grows by one entry for each change that is synced and is never trimmed. A chat synced after every reply could pass 20,000 entries within a year, so the limit is 200,000. [Storage](./lan-sync-storage.md) in step 2 is to keep entries as separate rows, and only chats that differ are to send them.
 
 ## Attachments
 
