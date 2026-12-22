@@ -3,7 +3,7 @@ import type { BrowserWindow } from 'electron'
 import { ipcMain } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppUpdater } from './app-updater'
+import { AppUpdater, UPDATES_ENABLED } from './app-updater'
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), removeHandler: vi.fn() },
@@ -24,10 +24,10 @@ vi.mock('./util', () => ({
   getLogger: () => ({ transports: { file: {} }, error: vi.fn(), info: vi.fn() }),
 }))
 
-function setup() {
+function setup(enabled = true) {
   const send = vi.fn()
   const window = { webContents: { send }, isDestroyed: () => false } as unknown as BrowserWindow
-  new AppUpdater(() => window)
+  new AppUpdater(() => window, enabled)
   const check = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === 'updater:check')?.[1]
   if (!check) throw new Error('Expected updater:check IPC handler')
   return { send, check: () => check({} as Parameters<typeof check>[0]) }
@@ -39,6 +39,14 @@ beforeEach(() => {
 })
 
 describe('desktop update checks', () => {
+  it('never asks the official update servers in this fork', async () => {
+    expect(UPDATES_ENABLED).toBe(false)
+    const { send, check } = setup(UPDATES_ENABLED)
+    await check()
+    expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled()
+    expect(send.mock.calls).toEqual([['updater:error', { message: expect.stringContaining('does not update itself') }]])
+  })
+
   it('reports an auto-download failure once without leaving an unhandled rejection', async () => {
     const { send, check } = setup()
     const networkError = new Error('Connection lost while downloading')

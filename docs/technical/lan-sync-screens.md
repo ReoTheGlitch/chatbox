@@ -39,3 +39,27 @@ The automatic switch, "removed by the PC", deletions the user kept, and titles o
 - A chat too large for one request stops the sync there each time, so chats after it are not reached.
 - A chat that is open in an editor waits for the next sync.
 - Most languages show the new texts in English. French and Simplified Chinese are translated.
+- An example chat that was never changed is not synced. If it is deleted on one device, it stays on the other.
+- The first settings page that opens redirects once; a script that clicks another page within that moment gets stuck there. This is older than sync and too fast for a person.
+
+## End-to-end test
+
+The production build of the PC app and the debug APK in an Android 14 emulator, driven through their real screens, with invented chats and a local stand-in for the AI server. Contents were compared in both databases, not by title.
+
+| Case | Result |
+|---|---|
+| Pairing with the pasted text | Paired, first chat arrived |
+| QR code on the PC screen | Read by ZXing, the library the phone uses; same text |
+| Phone continues a chat, automatic sync | Appeared in the chat that was open on the PC |
+| Sync while a reply is being written | Chat skipped with that reason, sent after the reply ended |
+| Different endings written on both devices | Two chats with all messages on both devices, the second labelled |
+| Synced chat deleted on the PC | Deleted on the phone, earlier version kept there |
+| PC window closed | Sync still works |
+| PC app not running | The phone says the computer cannot be reached |
+| PC app restarted | Sync on again, same port, still paired |
+| PC app killed after 3 of 10 chats | The phone kept 3 complete chats |
+| Phone app killed between writing a chat and updating the list | Repaired at the next start |
+
+The emulator has no hardware acceleration: one small database call took about 0.3 s, one chat about 66 calls. Speed on a phone is not known.
+
+Not tested: a real phone, scanning with a camera, a home router, mDNS, Windows or macOS and their firewalls, large collections on real devices.
