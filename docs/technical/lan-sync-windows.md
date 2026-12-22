@@ -20,4 +20,4 @@ Why not `pnpm package`: in the public repository it fails. The signing script `c
 
 ## Tested
 
-Only under Wine 9 on Linux: it starts, the database module loads, the window opens, sync turns on and listens. Not on a real Windows PC: SmartScreen, firewall, fonts, tray, voice, the command sandbox.
+Only under Wine 9 on Linux: it starts, the database module loads, the window opens, and it paired with the Android app in an emulator and sent it a chat. Not on a real Windows PC: SmartScreen, firewall, fonts, tray, voice, the command sandbox.
