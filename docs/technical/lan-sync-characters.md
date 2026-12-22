@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: being built. Part of the [LAN sync design](./lan-sync-design.md). A "character" here is any entry of My Copilots, whether made by hand, added from the store or [imported from a card](./character-cards-and-lore.md).
+> Status: done, tested with the real PC app (Linux build) and the Android emulator. See [Checked in the real apps](#checked-in-the-real-apps). Part of the [LAN sync design](./lan-sync-design.md). A "character" here is any entry of My Copilots, whether made by hand, added from the store or [imported from a card](./character-cards-and-lore.md).
 
 ## What the user gets
 
@@ -35,6 +35,26 @@
 ## Storage
 
 Not exported in backups and not written by an import: `copilot-sync` (version records and deletion marks) and `copilot-sync-recovery` (index of earlier versions) in the key-value storage, and one stored file per earlier version (`copilot-recovery:<id>`). The list itself stays where it was (`myCopilots`).
+
+## Checked in the real apps
+
+The PC app and the APK were both installed over the previous version and stayed paired.
+
+| Case | Result |
+| --- | --- |
+| Character with icon, greetings and lorebook, from the PC and from the phone | Same on both. A chat started on the PC with the phone's character shows its picture and greeting |
+| Edited on both | Two characters on both devices, the second one with "From phone". The star stayed on the PC only |
+| Edited on the phone while its edit form was open on the PC | Skipped with "it is being edited". Saving the form then gave a clash with both texts kept |
+| Deleted on the PC | Deleted on the phone, listed under "Earlier versions" there, shown in full, restored as a new character and synced back |
+| Deleted on the phone, edited on the PC | The edit won and came back |
+| Eight deleted on the PC at once | The phone asked first and listed them |
+| Phone app killed after 6 of 8 characters had arrived | The next sync brought the other two, none twice |
+| PC app killed just after the deletions were confirmed | Nothing was deleted, the phone said that the computer cannot be reached and asked again next time |
+| Emulator and PC app killed by the system right after a restore | Nothing lost. The restored character synced afterwards |
+
+After all of this the characters, chats, pictures and files were the same on both devices.
+
+Not checked in the real apps, only in tests: a missing or damaged character list, a full disk, importing a backup, and very long lists. Not checked at all: a real phone, a real Windows PC. The Windows build was only started under Wine.
 
 ## Known limits
 

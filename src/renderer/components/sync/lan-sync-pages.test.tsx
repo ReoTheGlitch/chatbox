@@ -432,6 +432,12 @@ describe.each([
   }
   const press = (id: string) => act(async () => void fireEvent.click(screen.getByTestId(id)))
 
+  test('puts the buttons under the title on a phone only', async () => {
+    await open()
+    const text = screen.getByText('Mira').parentElement
+    expect(text?.classList.contains('basis-full')).toBe(small)
+  })
+
   test('previews as plain text, without links or pictures', async () => {
     await open()
     await press(TestId.sync.historyView)

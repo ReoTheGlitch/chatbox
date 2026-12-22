@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdaptiveModal } from '@/components/common/AdaptiveModal'
 import { SettingsListItem, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
+import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { navigateToDynamicPath } from '@/navigation'
 import platform from '@/platform'
 import { switchCurrentSession } from '@/stores/session/crud'
@@ -171,6 +172,7 @@ interface RecoverySectionProps {
 
 function RecoverySection({ title, list, restoreLabel, onView, onRestore, onDelete }: RecoverySectionProps) {
   const { t } = useTranslation()
+  const isSmallScreen = useIsSmallScreen()
   const { copies, failed, busy } = list
   return (
     <SettingsSection title={title}>
@@ -191,7 +193,7 @@ function RecoverySection({ title, list, restoreLabel, onView, onRestore, onDelet
           )
         : copies.map((copy) => (
             <SettingsListItem key={copy.id} testId={TestId.sync.historyItem} className="flex-wrap">
-              <div className="flex min-w-0 flex-1 flex-col">
+              <div className={`flex min-w-0 flex-col ${isSmallScreen ? 'basis-full' : 'flex-1'}`}>
                 <Text size="sm" fw={500} lineClamp={1}>
                   {copy.name}
                 </Text>
@@ -199,7 +201,7 @@ function RecoverySection({ title, list, restoreLabel, onView, onRestore, onDelet
                   {`${dayjs(copy.savedAt).format('YYYY-MM-DD HH:mm')} · ${reasonText(t, copy.reason)}`}
                 </Text>
               </div>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-1">
                 <Button
                   variant="subtle"
                   size="compact-xs"

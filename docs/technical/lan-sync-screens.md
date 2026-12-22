@@ -43,6 +43,7 @@ Rules: [syncing characters](./lan-sync-characters.md).
 - The result counts characters on their own lines and names the skipped ones. "Everything was up to date." needs nothing from either kind.
 - The deletion question lists chats and characters apart under each side.
 - "Earlier versions" has a list for each kind; one failing to load leaves the other. A character is previewed as plain text (name, prompt, description, greetings, lorebook entries): no links and no pictures. "Restore as new character" opens My Copilots.
+- On a small screen the buttons of an earlier version are on their own line under the title and date (checked in jsdom only).
 - In My Copilots (list, search results, details) the second character of a clash has the label "From phone".
 - The edit form of an existing character holds it: sync skips it, and if sync wrote it since the form was opened, saving is refused and the typed text stays. The details view holds nothing.
 - Not covered by that check: Pin, Unpin and "Add" save from what the card shows, so a click at the very moment sync writes the same character could put old values back.
