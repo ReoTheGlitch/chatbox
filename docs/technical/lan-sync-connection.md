@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: the PC side is built and tested. The phone side is being built. Part of the [LAN sync design](./lan-sync-design.md).
+> Status: both sides are built and tested on a computer, not yet on a phone. No screen uses them yet. Part of the [LAN sync design](./lan-sync-design.md).
 
 The phone connects to the PC over HTTPS on the home network. No server on the internet is involved.
 
@@ -41,6 +41,19 @@ Code: `src/main/lan-sync/` and `src/shared/lan-sync/`. The listener runs in Elec
 - While sync is on, closing the window hides it. Quit ends the app as before.
 - Nothing from a request, token or code is logged.
 
+## Phone side
+
+Code: `android/app/src/main/java/org/chatboxce/lan/sync/`, used only through `src/renderer/platform/android_lan_sync.ts`.
+
+- **Pinned certificate.** The phone accepts only the certificate from the QR code and checks it during the handshake, before a code or token is sent. The app's other connections are unchanged.
+- It connects only to private or link-local IPv4 addresses, tries the last good one first, then the paired ones, then asks mDNS.
+- Connections go over Wi-Fi or Ethernet, not mobile data or a VPN. If the system refuses that at once, the default network is used, for example when the phone is the hotspot.
+- A request is never repeated once a byte was sent; the engine decides that.
+- The token and certificate hash are in an encrypted file with a key from the Android Keystore, outside the web page's storage, settings and backups. If the key is lost, the phone counts as not paired.
+- The QR scanner works offline without Google services. Camera access is asked for when scanning; pasting the text works too. Because the app now declares the camera, Android also asks for it when a picture is taken for a chat.
+- Large messages cross between the page and native code in pieces. Messages above 96 MiB are refused.
+- Nothing from a request, token, code or address is logged.
+
 ## Dependencies added
 
 | Package | Licence | For |
@@ -48,6 +61,8 @@ Code: `src/main/lan-sync/` and `src/shared/lan-sync/`. The listener runs in Elec
 | `@peculiar/x509`, `reflect-metadata` | MIT, Apache-2.0 | Creating the certificate |
 | `multicast-dns` | MIT | mDNS |
 | `qrcode-generator` | MIT | Drawing the QR code in the settings page (in progress) |
+| `zxing-android-embedded`, ZXing `core` | Apache-2.0 | Scanning the QR code on Android |
+| `org.json` (tests only) | Public domain | Android's JSON classes in tests |
 
 ## What was tested
 
@@ -55,4 +70,6 @@ Real HTTPS on one machine: every answer above, expired, reused, replaced and sim
 
 The production build of the desktop app also ran on Linux with a stand-in page: pairing, sync, closing the window, a 5 MB message after almost six minutes hidden, reload, restart and quit. The machine has no private address, so the copy under test accepted a documentation address.
 
-Not tested: a real phone or home network, Windows and macOS (firewall question, adapter names, hidden windows, logoff), key encryption with a real keyring, and messages above 20 MB.
+Phone code, run in Java on a computer: a wrong certificate gets no request data, every answer, address order, timeouts, cancelling, a refused upload, an answer over the limit and 20 MB of unicode text. It also paired and synced with the real PC server on the same machine. Nine deliberate mistakes each made a test fail.
+
+Not tested: the camera, the Keystore, mDNS and Wi-Fi binding on Android, a real phone or home network, Windows and macOS (firewall question, adapter names, hidden windows, logoff), key encryption with a real keyring, and messages above 20 MB.
