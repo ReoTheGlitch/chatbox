@@ -1,6 +1,7 @@
 import { LOCAL_WORK_CAPABILITY_IDS } from '@shared/mobile-work/capabilities'
 import { MODEL_CAPABILITIES, normalizeModelCapabilities } from '@shared/models/capability-vocabulary'
 import { z } from 'zod'
+import { SessionStorySchema } from '../../story/types'
 import { DEFAULT_INTERFACE_COLORS, getDefaultInterfaceColors } from '../../theme-colors'
 import { MEMORY_STATE_TOKEN_MAX_CHARS, SessionPromptContextSnapshotSchema } from '../../types/agent-persona'
 import { COMMAND_APPROVAL_MODES } from '../../types/command-execution'
@@ -267,6 +268,8 @@ export const SessionSettingsSchema = GlobalSessionSettingsSchema.extend({
   // captured on the session's first agent-mode generation so the system prompt
   // prefix stays byte-stable for provider prompt caches. Cleared on new thread.
   sessionPromptContextSnapshot: SessionPromptContextSnapshotSchema.optional().catch(undefined),
+  // Character, names and lorebook of a story chat; a copy, so that it syncs with the chat.
+  story: SessionStorySchema.optional().catch(undefined),
 })
 
 const UnifiedTokenUsageDetailSchema = z.object({

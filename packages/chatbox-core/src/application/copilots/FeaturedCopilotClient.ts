@@ -54,7 +54,9 @@ export class FeaturedCopilotClient {
     ) {
       throw new Error('Invalid Copilots response')
     }
-    return { data: result.data, next_cursor: result.next_cursor ?? null }
+    // Character cards are only imported by the user, never taken from the server.
+    const data = result.data.map(({ character: _character, ...copilot }) => copilot)
+    return { data, next_cursor: result.next_cursor ?? null }
   }
 
   async recordUsage(id: string, action: CopilotUsageAction): Promise<void> {

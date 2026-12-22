@@ -163,6 +163,7 @@ export {
   type FeaturedCopilotPage,
   type ImageSource,
   MY_COPILOTS_STORAGE_KEY,
+  readCharacterProfile,
   searchCopilots,
 } from './application/copilots'
 export * from './application/memory'

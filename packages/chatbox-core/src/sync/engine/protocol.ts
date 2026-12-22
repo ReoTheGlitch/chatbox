@@ -8,7 +8,7 @@ import { CONTENT_FINGERPRINT_VERSION } from '../content-fingerprint'
 import { parseVersionRecord, VERSION_RECORD_LIMITS, type VersionRecord } from '../version-record'
 import { BLOB_HASH_PATTERN, type SyncBlobKind } from './blobs'
 
-export const SYNC_PROTOCOL = 2
+export const SYNC_PROTOCOL = 3
 
 /** Hashes in one `blobs` request. */
 export const MAX_BLOB_HASHES = 1_000

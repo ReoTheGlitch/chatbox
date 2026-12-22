@@ -104,6 +104,7 @@ export async function prepareCapacitorWorkMode(
   )
   const prepared = await new BasicGenerationPreparation<ModelDependencies>({
     attachmentPolicy: { workspacePath: workspaceInputPath },
+    constantLore: 'inline',
     prepareTools: async () => ({
       ...memory,
       tools,

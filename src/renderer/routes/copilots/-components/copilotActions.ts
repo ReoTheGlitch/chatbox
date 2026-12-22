@@ -34,6 +34,7 @@ export function addFeaturedCopilot(copilot: CopilotDetail, store: MyCopilotsStor
     avatar: copilot.avatar,
     backgroundImage: copilot.backgroundImage,
     description: copilot.description,
+    character: copilot.character,
   })
 }
 

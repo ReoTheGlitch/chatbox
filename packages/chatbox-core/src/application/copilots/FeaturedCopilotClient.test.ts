@@ -91,4 +91,11 @@ describe('FeaturedCopilotClient', () => {
     await expect(client.recordUsage('one', 'create_session')).resolves.toBeUndefined()
     expect(request).toHaveBeenCalledOnce()
   })
+
+  test('drops a character profile sent by the server', async () => {
+    const { client, request } = setup()
+    const copilot = { id: 'c', name: 'n', prompt: 'p' }
+    request.mockResolvedValue(Response.json({ data: [{ ...copilot, character: { greetings: [] } }] }))
+    expect((await client.list({ lang: 'en' })).data).toEqual([copilot])
+  })
 })

@@ -1,9 +1,12 @@
 import { createMemoryToolContext, type MemoryToolContext } from '@chatbox/core/application/memory'
+import { textTokenCounter } from '@chatbox/core/generation'
 import type { SessionContextBeforeTarget, SessionHeader } from '@chatbox/core/ports'
 import { type SessionResourceLibraryView, sessionFileResources } from '@chatbox/core/session/resource-library'
+import { applyStoryToMessages } from '@chatbox/core/story'
 import { buildAgentPersonaPrompt, buildMemoriesSection } from '@shared/agent-persona/prompt'
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
+import { dropHistoryStartBeforeGreeting } from '@shared/context/model-projection'
 import type { AttachmentResolver } from '@shared/context/types'
 import {
   hasAcceptedCallbackBackgroundTask,
@@ -14,6 +17,7 @@ import type { ChatStreamOptions, ModelInterface } from '@shared/models/types'
 import { extractStreamErrorMessage } from '@shared/models/utils/stream-error-message'
 import { toSandboxSeedAttachment } from '@shared/sandbox/attachment-path'
 import type { SandboxProvider } from '@shared/sandbox-provider'
+import { getTokenizerType } from '@shared/token-estimation/tokenizer'
 import { supportsToolResultImages } from '@shared/tools/view-image'
 import type {
   AgentModeLockReason,
@@ -391,6 +395,15 @@ export async function prepareAgentGenerationHarness(
   // reminders. Session prompts, persona and tool instructions are always sent.
   const injectDefaultMetadata = globalSettings.injectDefaultMetadata !== false
 
+  // Lore and story instructions go into this request only: tools, reasoning replay
+  // and the returned prompt messages keep the user's own words.
+  const requestMsgs = settings.story
+    ? applyStoryToMessages(dropHistoryStartBeforeGreeting(promptMsgs), settings.story, {
+        countTokens: textTokenCounter(getTokenizerType({ provider: settings.provider ?? '', modelId: model.modelId })),
+        constantLore: effectiveAgentMode === 'on' ? 'inline' : 'system',
+      })
+    : promptMsgs
+
   let injectedMessages: Message[]
   let systemPrompt: string
   if (effectiveAgentMode === 'on' && promptContextSnapshot) {
@@ -417,13 +430,13 @@ export async function prepareAgentGenerationHarness(
         timestamp: promptContextSnapshot.capturedAt,
         contentParts: [{ type: 'text', text: systemText }],
       },
-      ...promptMsgs,
+      ...requestMsgs,
     ]
   } else if (!injectDefaultMetadata) {
     systemPrompt = instructions.trim() ? `Additional info for this conversation: ${instructions}` : ''
     injectedMessages = systemPrompt
-      ? injectModelSystemPrompt(model.modelId, promptMsgs, instructions, 'system', systemPrompt)
-      : promptMsgs
+      ? injectModelSystemPrompt(model.modelId, requestMsgs, instructions, 'system', systemPrompt)
+      : requestMsgs
   } else {
     // Chat mode mirrors the agent-mode ordering above: the session's own
     // system prompt keeps the byte-0 position, instructions follow, and the
@@ -441,7 +454,7 @@ export async function prepareAgentGenerationHarness(
     // it with the first user turn — instructions still precede the request.
     // Injecting into the first user message directly would append them AFTER
     // the user's own text (appended-metadata ordering) and flip precedence.
-    injectedMessages = injectModelSystemPrompt(model.modelId, promptMsgs, instructions, 'system', systemPrompt)
+    injectedMessages = injectModelSystemPrompt(model.modelId, requestMsgs, instructions, 'system', systemPrompt)
   }
 
   // Time reminders ride ephemeral `<system-reminder>`s injected at conversation

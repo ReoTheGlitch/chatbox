@@ -26,6 +26,7 @@
     "./persistence": "./src/persistence/index.ts",
     "./provider-balance": "./src/provider-balance.ts",
     "./provider-directory": "./src/provider-directory.ts",
+    "./story": "./src/story/index.ts",
     "./resources": "./src/resources/index.ts",
     "./ports": "./src/ports/index.ts",
     "./ports/testing/session-repository-contract": "./src/ports/testing/session-repository-contract.ts",

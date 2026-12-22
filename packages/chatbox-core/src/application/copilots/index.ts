@@ -12,6 +12,7 @@ export {
   type CopilotSnapshot,
   type CopilotStorageScope,
   MY_COPILOTS_STORAGE_KEY,
+  readCharacterProfile,
   searchCopilots,
 } from './CopilotService'
 export {

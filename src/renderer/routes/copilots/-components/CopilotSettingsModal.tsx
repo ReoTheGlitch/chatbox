@@ -1,3 +1,5 @@
+import { readCharacterProfile } from '@chatbox/core/application/copilots'
+import type { Lorebook } from '@chatbox/core/story'
 import NiceModal, { useModal } from '@ebay/nice-modal-react'
 import {
   Box,
@@ -12,15 +14,19 @@ import {
   TextInput,
   UnstyledButton,
 } from '@mantine/core'
+import { TestId } from '@shared/automation/testids'
 import { COPILOT_PROMPT_MAX_CHARS, type CopilotDetail } from '@shared/types'
-import { IconCamera, IconChevronDown, IconChevronRight, IconUpload } from '@tabler/icons-react'
-import { useEffect, useId, useState } from 'react'
+import { IconCamera, IconChevronDown, IconChevronRight, IconPlus, IconUpload } from '@tabler/icons-react'
+import { isEqual } from 'lodash'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuidv4 } from 'uuid'
 import { currentBlobStorage } from '@/adapters/CurrentBlobStorage'
 import { AdaptiveModal } from '@/components/common/AdaptiveModal'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { handleImageInputAndSave, ImageInStorage } from '@/components/Image'
+import { CharacterFields } from '@/components/story/CharacterFields'
+import { confirmDiscard } from '@/components/story/confirm'
 import { useCopilotMemory } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { trackingEvent } from '@/packages/event'
@@ -29,6 +35,8 @@ import CopilotAvatar from './CopilotAvatar'
 import { CopilotMemoriesList } from './CopilotMemoriesList'
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024 // 5MB
+/** Character cards often hold far longer prompts than are typed by hand. */
+const CHARACTER_PROMPT_MAX_CHARS = 200_000
 
 export interface CopilotSettingsModalProps {
   copilot?: CopilotDetail | null
@@ -48,29 +56,31 @@ const CopilotSettingsModal = NiceModal.create(
     const { readEnabled: readCopilotMemoryEnabled, setEnabled: setCopilotMemory } = useCopilotMemory()
     const [memoryEnabled, setMemoryEnabled] = useState<boolean>()
     const [moreOpened, setMoreOpened] = useState(false)
+    const initialRef = useRef<{ data: CopilotDetail; memory?: boolean }>()
+    // A dialog opened on top of this one; Escape and outside clicks belong to it.
+    const [nested, setNested] = useState(false)
+    const nestedRef = useRef(false)
 
     useEffect(() => {
       if (!modal.visible) return
 
       let active = true
       if (copilot) {
-        setFormData({ ...copilot })
+        initialRef.current = { data: { ...copilot, character: readCharacterProfile(copilot) } }
+        setFormData(initialRef.current.data)
         setMemoryEnabled(undefined)
         setMoreOpened(Boolean(copilot.backgroundImage))
         readCopilotMemoryEnabled(copilot.id)
           .then((enabled) => {
             if (!active) return
+            if (initialRef.current) initialRef.current.memory = enabled
             setMemoryEnabled(enabled)
             if (enabled) setMoreOpened(true)
           })
           .catch((error) => console.error('CopilotSettingsModal: failed to load memory ownership', error))
       } else {
-        setFormData({
-          id: uuidv4(),
-          name: '',
-          prompt: '',
-          description: '',
-        })
+        initialRef.current = { data: { id: uuidv4(), name: '', prompt: '', description: '' }, memory: false }
+        setFormData(initialRef.current.data)
         setMemoryEnabled(false)
         setMoreOpened(false)
       }
@@ -135,18 +145,46 @@ const CopilotSettingsModal = NiceModal.create(
       }
       if (!formData.prompt?.trim()) {
         newErrors.prompt = t('cannot be empty')
-      } else if (formData.prompt.trim().length > COPILOT_PROMPT_MAX_CHARS) {
-        newErrors.prompt = t('Prompt cannot exceed {{max}} characters', { max: COPILOT_PROMPT_MAX_CHARS })
+      } else if (formData.prompt.trim().length > promptMaxChars) {
+        newErrors.prompt = t('Prompt cannot exceed {{max}} characters', { max: promptMaxChars })
       }
 
       setErrors(newErrors)
       return Object.keys(newErrors).length === 0
     }
 
-    const handleClose = () => {
+    const promptMaxChars = formData?.character ? CHARACTER_PROMPT_MAX_CHARS : COPILOT_PROMPT_MAX_CHARS
+
+    const runNested = async <T,>(open: () => Promise<T>): Promise<T | undefined> => {
+      if (nestedRef.current) return undefined
+      nestedRef.current = true
+      setNested(true)
+      try {
+        return await open()
+      } finally {
+        nestedRef.current = false
+        setNested(false)
+      }
+    }
+
+    const handleClose = async () => {
+      if (nestedRef.current) return
+      const initial = initialRef.current
+      const changed =
+        !isEqual(formData, initial?.data) || (initial?.memory !== undefined && initial.memory !== memoryEnabled)
+      if (changed && !(await runNested(() => confirmDiscard(t)))) return
       modal.resolve()
       modal.hide()
     }
+
+    const openLorebook = () =>
+      runNested(() =>
+        NiceModal.show('lorebook-editor', {
+          lorebook: formData?.character?.lorebook,
+          onSave: (lorebook: Lorebook) =>
+            setFormData((data) => (data?.character ? { ...data, character: { ...data.character, lorebook } } : data)),
+        })
+      )
 
     const handleSave = () => {
       if (!formData || memoryEnabled === undefined) return
@@ -157,6 +195,9 @@ const CopilotSettingsModal = NiceModal.create(
         ...formData,
         name: formData.name.trim(),
         prompt: formData.prompt.trim(),
+        ...(formData.character && {
+          character: { ...formData.character, greetings: formData.character.greetings.filter((g) => g.trim()) },
+        }),
         description: formData.description?.trim(),
         updatedAt: Date.now(),
       }
@@ -175,7 +216,8 @@ const CopilotSettingsModal = NiceModal.create(
     return (
       <AdaptiveModal
         opened={modal.visible}
-        onClose={handleClose}
+        onClose={() => void handleClose()}
+        closeOnEscape={!nested}
         title={mode === 'edit' ? t('Edit Copilot') : t('New Copilot')}
         centered
         size={560}
@@ -239,7 +281,7 @@ const CopilotSettingsModal = NiceModal.create(
                 value={formData.prompt || ''}
                 onChange={(e) => updateField('prompt', e.currentTarget.value)}
                 error={errors.prompt}
-                maxLength={COPILOT_PROMPT_MAX_CHARS}
+                maxLength={promptMaxChars}
                 minRows={8}
                 maxRows={14}
                 autosize
@@ -259,6 +301,27 @@ const CopilotSettingsModal = NiceModal.create(
               {t('The copilot starts every chat with this text as its system prompt.')}
             </Text>
           </Stack>
+
+          {formData.character ? (
+            <CharacterFields
+              character={formData.character}
+              onChange={(character) => updateField('character', character)}
+              onOpenLorebook={() => void openLorebook()}
+            />
+          ) : (
+            <Button
+              data-testid={TestId.story.addCharacter}
+              variant="default"
+              size="compact-sm"
+              radius="md"
+              h={isSmallScreen ? 44 : undefined}
+              className="self-start"
+              leftSection={<ScalableIcon icon={IconPlus} size={14} />}
+              onClick={() => updateField('character', { greetings: [] })}
+            >
+              {t('Add greeting or lorebook')}
+            </Button>
+          )}
 
           <Stack gap={12} pt={12} className="border-0 border-t border-solid border-chatbox-border-primary">
             <UnstyledButton
@@ -338,7 +401,7 @@ const CopilotSettingsModal = NiceModal.create(
 
         <div className="sticky bottom-0 z-[1] bg-chatbox-background-primary pb-xxs">
           <AdaptiveModal.Actions>
-            <AdaptiveModal.CloseButton variant="default" color="chatbox-gray" onClick={handleClose} />
+            <AdaptiveModal.CloseButton variant="default" color="chatbox-gray" onClick={() => void handleClose()} />
             <Button disabled={memoryEnabled === undefined} onClick={handleSave}>
               {mode === 'edit' ? t('Save') : t('Create')}
             </Button>

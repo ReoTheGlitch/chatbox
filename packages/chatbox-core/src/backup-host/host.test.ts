@@ -1212,6 +1212,51 @@ describe('backup export error policy', () => {
     }
   )
 
+  // V1 is dialogue only: it carries neither Copilots nor chat settings.
+  it.each(['v3', 'v2'] as const satisfies readonly BackupExportFormat[])(
+    'round-trips a character copilot and a story chat with a 1,000,000 character lorebook in %s',
+    async (format) => {
+      const f = setup()
+      const lorebook = {
+        entries: Array.from({ length: 250 }, (_, index) => ({
+          id: `e${index}`,
+          keys: ['灯'],
+          content: '灯'.repeat(3_999),
+          enabled: true,
+          order: index,
+        })),
+      }
+      const story = { characterName: 'Vessa', lorebook }
+      const copilots = [{ id: 'c', name: 'Vessa', prompt: 'p', character: { greetings: ['Welcome.'], lorebook } }]
+      const snapshot = fixture('story')
+      snapshot.record.settings = { story }
+      await f.seed(snapshot)
+      await f.storage.set(GLOBAL_KEYS.copilots, copilots)
+
+      const output = memoryOutput()
+      await exportBackup({
+        format,
+        archiveId: `story-${format}`,
+        producer: 'test',
+        selection: { sessions: true, settings: false, copilots: true, credentials: false },
+        source: createBackupExportSource(f.options),
+        workspace: memoryWorkspace(),
+        output: output.sink,
+      })
+      const restored = setup()
+      const bytes = output.bytes()
+      await importBackup({
+        archiveId: `restore-${format}`,
+        source: { size: bytes.length, readBytes: async (offset, length) => bytes.slice(offset, offset + length) },
+        workspace: memoryWorkspace(),
+        target: createBackupImportTarget(restored.options),
+      })
+      expect((await restored.rows.readCommit('story'))?.record.settings?.story).toEqual(story)
+      expect(await restored.storage.get(GLOBAL_KEYS.copilots)).toEqual(copilots)
+    },
+    60_000
+  )
+
   it('never swallows AbortError even when onConversationError is skip', async () => {
     const f = setup()
     await f.seed(fixture('a'))

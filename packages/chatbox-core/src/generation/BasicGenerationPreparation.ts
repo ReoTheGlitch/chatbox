@@ -1,10 +1,14 @@
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
+import { dropHistoryStartBeforeGreeting } from '@shared/context/model-projection'
+import { getTokenizerType } from '@shared/token-estimation/tokenizer'
 import type { Message, MessageContentParts } from '@shared/types'
 import type { MemoryToolContext } from '@shared/types/agent-persona'
 import { resolveRequestReasoningReplay } from '@shared/utils/reasoning-control'
 import type { ToolSet } from 'ai'
+import { applyStoryToMessages } from '../story/apply'
 import type { GenerationPreparationPort, GenerationPreparationRequest } from './GenerationService'
+import { textTokenCounter } from './mid-run-compaction'
 import { prepareModelMessages } from './model-message-preparation'
 
 export interface BasicGenerationToolPreparation {
@@ -18,6 +22,8 @@ export interface BasicGenerationToolPreparation {
 export interface BasicGenerationPreparationOptions<TContext> {
   /** How the host's tools reach uploaded files. Omission means inline content only. */
   attachmentPolicy?: Pick<AttachmentPolicy, 'workspacePath'>
+  /** Where a story chat's always-on lore goes; Work Mode keeps it with the triggered lore. */
+  constantLore?: 'system' | 'inline'
   prepareTools?(
     request: GenerationPreparationRequest<TContext>,
     promptMessages: Message[]
@@ -97,8 +103,15 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
       lastPromptMessage: promptMessages.at(-1),
       providerOptions: request.providerOptions,
     })
+    const { story, provider } = request.settings
+    const requestMessages = story
+      ? applyStoryToMessages(dropHistoryStartBeforeGreeting(promptMessages), story, {
+          countTokens: textTokenCounter(getTokenizerType({ provider: provider ?? '', modelId: request.model.modelId })),
+          constantLore: this.options.constantLore ?? 'system',
+        })
+      : promptMessages
     const preparedMessages = await prepareModelMessages({
-      messages: promptMessages,
+      messages: requestMessages,
       model: request.model,
       resolveImage: (storageKey) => request.attachments.read(storageKey),
       conversion: {
@@ -106,7 +119,8 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
         ...replay.conversion,
       },
     })
-    promptMessages = preparedMessages.promptMessages
+    // Without a story the model's view replaces the prompt messages; with one they stay free of lore.
+    if (!story) promptMessages = preparedMessages.promptMessages
 
     return {
       promptMessages,

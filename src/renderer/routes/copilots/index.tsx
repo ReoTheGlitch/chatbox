@@ -7,6 +7,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { settingsHighlightStore } from '@/components/settings/SettingsLayout'
+import { CardImport } from '@/components/story/CardImport'
 import { useMyCopilots } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { navigateToSettings } from '@/modals/settings-navigation'
@@ -109,11 +110,18 @@ function MyCopilotList({ onBrowseFeatured, onCreate }: { onBrowseFeatured: () =>
         <Text fz={13} c="chatbox-secondary" maw={340}>
           {t('Save prompts you use often as copilots, then start a chat with one click.')}
         </Text>
-        <Flex gap={8} mt={4}>
-          <Button radius="md" variant="default" onClick={onCreate}>
+        <Flex gap={8} mt={4} wrap="wrap" justify="center">
+          <Button radius="md" variant="default" h={isSmallScreen ? 44 : undefined} onClick={onCreate}>
             {t('New Copilot')}
           </Button>
-          <Button radius="md" variant="default" onClick={onBrowseFeatured}>
+          <CardImport>
+            {(pick) => (
+              <Button radius="md" variant="default" h={isSmallScreen ? 44 : undefined} onClick={pick}>
+                {t('Import character card')}
+              </Button>
+            )}
+          </CardImport>
+          <Button radius="md" variant="default" h={isSmallScreen ? 44 : undefined} onClick={onBrowseFeatured}>
             {t('Browse featured')}
           </Button>
         </Flex>

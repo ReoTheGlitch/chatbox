@@ -79,6 +79,24 @@ function createRequest(model = createModel()): GenerationPreparationRequest<Test
 }
 
 describe('BasicGenerationPreparation', () => {
+  it('adds story lore to the request but not to the prompt messages', async () => {
+    const request = createRequest()
+    request.settings = {
+      ...request.settings,
+      story: {
+        characterName: 'Vessa',
+        lorebook: {
+          entries: [{ id: 'e', keys: ['inputs'], content: 'The lantern is blue.', enabled: true, order: 0 }],
+        },
+      },
+    }
+
+    const prepared = await new BasicGenerationPreparation<TestContext>().prepare(request)
+
+    expect(JSON.stringify(prepared.coreMessages)).toContain('The lantern is blue.')
+    expect(JSON.stringify(prepared.promptMessages)).not.toContain('The lantern is blue.')
+  })
+
   it('uses shared context building and model conversion for persisted native attachments', async () => {
     const request = createRequest()
     const preparation = new BasicGenerationPreparation<TestContext>()

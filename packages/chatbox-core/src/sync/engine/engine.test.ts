@@ -46,6 +46,39 @@ describe('sync engine', () => {
     expect(log).toHaveLength(2)
   })
 
+  it('syncs the story of a chat both ways and keeps both lorebooks of a clash', async () => {
+    const story = (lore: string): Session['settings'] => ({
+      story: {
+        characterName: 'Vessa',
+        lorebook: { entries: [{ id: 'e', keys: ['lantern'], content: lore, enabled: true, order: 0 }] },
+      },
+    })
+    const lore = async (device: Device, chatId: string) =>
+      (await device.get(chatId))?.settings?.story?.lorebook?.entries[0].content
+    const setLore = (device: Device, chatId: string, text: string) =>
+      device.edit(chatId, (session) => {
+        session.settings = story(text)
+      })
+    const pc = new Device('pc')
+    const phone = new Device('phone')
+    await pc.save(chat('a', [message('a1', 'hello')], { settings: story('blue') }))
+    await phone.save(chat('b', [message('b1', 'hi')], { settings: story('red') }))
+    await syncOnce(phone, pc)
+    expect([await lore(phone, 'a'), await lore(pc, 'b')]).toEqual(['blue', 'red'])
+
+    await setLore(phone, 'a', 'green')
+    expect(await syncOnce(phone, pc)).toMatchObject({ sent: ['a'], copies: [] })
+    expect(await lore(pc, 'a')).toBe('green')
+
+    await setLore(pc, 'a', 'gold')
+    await setLore(phone, 'a', 'grey')
+    const { copies } = await syncOnce(phone, pc)
+    expect(copies).toHaveLength(1)
+    for (const device of [pc, phone]) {
+      expect([await lore(device, 'a'), await lore(device, copies[0])].sort()).toEqual(['gold', 'grey'])
+    }
+  })
+
   it('keeps both versions of a clash, with every kind of content', async () => {
     const { pc, phone } = await pair('a')
     await phone.edit('a', (session) => {
@@ -454,7 +487,7 @@ describe('hostile messages', () => {
     }
     expect(await handle(envelope({ type: 'record', chatId: 'x'.repeat(10_000) }))).toMatchObject({ type: 'error' })
     expect(await handle(envelope({ type: 'record', chatId: '__proto__' }))).toMatchObject({ type: 'error' })
-    expect(await handle({ ...envelope({ type: 'heads' }), protocol: 1 })).toMatchObject({ code: 'incompatible' })
+    expect(await handle({ ...envelope({ type: 'heads' }), protocol: 2 })).toMatchObject({ code: 'incompatible' })
     expect(await handle({ ...envelope({ type: 'heads' }), fingerprint: 'v0' })).toMatchObject({ code: 'incompatible' })
   })
 

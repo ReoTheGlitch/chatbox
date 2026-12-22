@@ -1,3 +1,4 @@
+import { applyMacros } from '@chatbox/core/story'
 import { Button, Flex, Highlight, Stack, Text, UnstyledButton } from '@mantine/core'
 import type { CopilotDetail } from '@shared/types'
 import {
@@ -78,7 +79,8 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
   const isSmallScreen = useIsSmallScreen()
   const store = useMyCopilots()
   const [detailOpened, setDetailOpened] = useState(false)
-  const { name, description, prompt, tags } = copilot
+  const { name, description, prompt, tags, character } = copilot
+  const promptPreview = character ? applyMacros(prompt, { char: character.nickname || name }) : prompt
   const added = type === 'remote' && store.copilots.some((item) => item.id === copilot.id)
 
   const handleUse = (detail: CopilotDetail) => {
@@ -86,7 +88,8 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
       .recordCopilotUsage({ id: detail.id, action: 'use_copilot' })
       .catch((error) => console.warn('[recordCopilotUsage] failed', error))
 
-    navigate({ to: '/', search: { copilot: JSON.stringify(detail) } })
+    // A lorebook is too large for the address; a character copilot is always a saved one.
+    navigate({ to: '/', search: detail.character ? { copilotId: detail.id } : { copilot: JSON.stringify(detail) } })
   }
 
   const removeAdded = () => void confirmRemoveFeaturedCopilot(copilot, store)
@@ -172,7 +175,7 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
                 c="chatbox-secondary"
                 lineClamp={2}
               >
-                {description || prompt}
+                {description || promptPreview}
               </Highlight>
             </Stack>
           </UnstyledButton>
@@ -260,7 +263,7 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
           lineClamp={2}
           className="min-h-[39px]"
         >
-          {description || prompt}
+          {description || promptPreview}
         </Highlight>
 
         <Flex align="center" gap={6} mt="auto">

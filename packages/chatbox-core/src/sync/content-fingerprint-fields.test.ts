@@ -310,6 +310,7 @@ describe('settings fields', () => {
     agentMode: included({ value: 'on' }, { value: 'off' }),
     localWorkCapabilities: excluded(['a'], ['b']),
     sessionPromptContextSnapshot: excluded({ soul: 'a' }, { soul: 'b' }),
+    story: included({ characterName: 'a' }, { characterName: 'b' }),
   }
   classifies('settings', SessionSettingsSchema.shape, table)
   const place = (field: string, value: unknown) => session({ settings: { [field]: value } })

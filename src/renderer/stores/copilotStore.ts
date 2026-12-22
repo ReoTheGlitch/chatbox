@@ -14,6 +14,7 @@ export {
   copilotMemoryTokensAtom,
   getCopilotName,
   myCopilotsAtom,
+  reloadCopilotDefinitions,
   removeMyCopilot,
 } from './memoryRuntime'
 

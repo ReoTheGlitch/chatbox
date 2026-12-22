@@ -42,6 +42,7 @@ import {
   SettingsSection,
   useSettingsDensity,
 } from '@/components/settings/SettingsLayout'
+import { StorySettings } from '@/components/story/StorySettings'
 import { useMyCopilots } from '@/hooks/useCopilots'
 import { useFieldDraft } from '@/hooks/useFieldDraft'
 import { useProviders } from '@/hooks/useProviders'
@@ -362,6 +363,16 @@ export function SessionSettingsContent({
             </Anchor>
           </Text>
         ))}
+
+      {/* A draft gets its story from the new-chat page when it is sent. */}
+      {isChat && draftSystemPrompt === undefined && (
+        <StorySettings
+          sessionId={session.id}
+          story={settings?.story}
+          characterName={session.assistantName || defaultAssistantName}
+          onChange={(story) => save({ settings: { story } })}
+        />
+      )}
 
       {isChat && (
         <SettingsSection
