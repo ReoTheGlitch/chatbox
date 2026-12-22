@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: design, not built. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
+> Status: being built. Step 1 of the build order, the merge rules and the content fingerprint, exists as tested code that the app does not use yet. The rest is design. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
 
 Goal, set by the owner: chats sync between the PC and phones on the home network, nothing is lost, and when the same chat changed on both devices, both versions are kept.
 
@@ -89,7 +89,9 @@ backup import into the app: forget heads and history, then write
 
 The last rule matters: without it, importing an old backup would look like the newest edit and replace newer writing.
 
-The hash must cover only what the user would miss: messages and their branches, threads, prompt, title and settings. Fields the app changes by itself (token counts, caches, selected branch, order) must be left out, or every sync would report false clashes.
+The hash must cover only what the user would miss: messages and their branches, threads, prompt, title and settings. Fields the app changes by itself (token counts, caches, selected branch, order) must be left out, or every sync would report false clashes. See the [content fingerprint](./lan-sync-fingerprint.md).
+
+A conflict copy keeps the exact title. Renaming it would count as an edit and cause more copies, so the chat list shows a "from phone" label based on the copy's ID instead.
 
 ## Applying a change safely
 
@@ -97,16 +99,25 @@ The hash must cover only what the user would miss: messages and their branches, 
 |---|---|
 | Write with `stageRows` and an expected revision | It publishes in one transaction, only if the chat is unchanged. Backup import replaces a chat without checking (`session-row-idb-import.ts`), so sync must not use it, although its record formats can be reused |
 | Go through the app's per-chat write queue and lock | `stageRows` takes neither, so a normal save could collide with it |
-| Skip chats that are generating or have queued messages, and check again under the lock | Streaming saves into the same message every two seconds |
+| Skip chats that are generating, have queued messages, have an open message editor, or wait for a tool approval; check again under the lock | Streaming saves into the same message every two seconds. An open editor would save over synced text. An approval must be given on the device that asked |
+| Copy the old version to the recovery list inside the database | Android rejects one save above 480 KiB (`SQLiteSessionRowStorage.ts`), which a long chat exceeds |
+| Treat a chat as deleted only if its deletion marker exists | A chat that is merely missing may be damaged or not migrated yet |
+| Reset the version history in both backup import paths | IndexedDB and SQLite import separately; missing one would let an old backup win |
 | Refresh the open chat afterwards | An open chat does not notice direct writes to storage |
 | Keep a journal of unfinished work and replay it at startup | The chat list entry is a separate write, so a crash between the two leaves a chat that is not listed |
 | Keep the old version locally before any replace or delete | Last line of defence against our own mistakes |
+
+Each planned write names the state it expects. Storage checks the chat's revision and version record inside the write; if either changed, the plan is dropped and made again.
+
+History grows by one entry for each change that is synced and is never trimmed. The limit of 20,000 entries could be reached within a year by a chat synced after every reply, so step 2 stores entries as separate rows, sends them only for chats that differ, and raises the limit.
 
 ## Attachments
 
 1. The sender lists each file with its size and SHA-256.
 2. The receiver fetches only missing files, in pieces of about 1 MiB, into temporary files, and resumes where it stopped.
 3. After checking the hashes it publishes the files, then the chat. A chat never appears with missing files.
+
+A device stores a file's hash when it first sees the file and keeps using it, so a file lost later is not mistaken for an edit.
 
 File keys are not based on content, and some contain a path from the PC (`file-uniq-key.ts`). Equal keys do not prove equal files, and paths must be replaced before sending. Startup clean-up deletes unreferenced files after ten minutes, so files waiting for their chat need protection.
 
@@ -121,6 +132,8 @@ Desktop chats live in the window's own database (IndexedDB), which the Electron 
 - **HTTPS with a pinned certificate**, using native Android code. This replaces the AES-GCM idea in the first study: standard TLS is safer than a home-made scheme. A WebView cannot do it, because Android says [never to continue past a certificate error](https://developer.android.com/reference/android/webkit/WebViewClient).
 - **Finding the PC on the network is only a hint.** Identity comes from the certificate. LocalSend ([advisory](https://github.com/localsend/localsend/security/advisories/GHSA-424h-5f6m-x63f)) and KDE Connect ([advisory](https://kde.org/info/security/advisory-20251128-1.txt)) both had impersonation flaws here.
 - **Never synced:** the whole `settings` key (it holds providers, API keys, licence, MCP and proxy), login data, the installation ID, key pairs, drafts and caches.
+- **Permissions stay on the device:** full access, command approval and local work capabilities are neither sent nor applied.
+- **No file paths from another device.** A storage key starting with `local:` makes the app read that path from its own disk (`toolsets/file.ts`). The sender must turn it into a real attachment; the receiver rejects a chat that still has one.
 - Sync logs hold counts and IDs, never text.
 
 ## Failures
@@ -155,7 +168,7 @@ Deletion records are kept for good. They are tiny, and tools that expire them le
 
 | Step | Result | Done when |
 |---|---|---|
-| 1 | Version tracking and merge rules as a pure module | The simulation's scenarios pass as unit tests on the real code |
+| 1 (done) | Version tracking and merge rules as a pure module | The simulation's scenarios pass as unit tests on the real code |
 | 2 | Safe apply, recovery list and journal on both storages | Killing the app at every step loses nothing |
 | 3 | Listener, pairing and pinned HTTPS | An unpaired device gets nothing |
 | 4 | Two-way sync of text, then attachments | PC and phone converge after interrupted transfers |
@@ -183,6 +196,8 @@ Expected second copies per 1,000 ordinary actions by one person, with 2% of repl
 | 30% | about 50 |
 
 These come from the model, not from real use. Syncing right when the app opens keeps them low. Attachments, streaming replies, real storage and more than two phones are not in the model.
+
+The real code (`packages/chatbox-core/src/sync/version-record.ts` and `clash-plan.ts`) runs through the same simulation in the unit tests: 4,000 histories and about 220,000 actions without a failure in the long run, and a shorter one in the normal suite. `SYNC_SIM_SEEDS=1000` repeats the long run. Eleven deliberate mistakes, such as skipping the recovery copy or treating a clash as equal, each made tests fail.
 
 Nothing here was run on real devices or against the app's real storage. The code facts come from reading; the main ones were checked twice.
 
