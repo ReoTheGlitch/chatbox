@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: being built. Step 1 of the build order, the merge rules and the content fingerprint, exists as tested code that the app does not use yet. The rest is design. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
+> Status: being built. The merge rules, the content fingerprint, the storage on both platforms and the [sync engine](./lan-sync-engine.md) exist as tested code that the app does not use yet. The rest is design. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
 
 Goal, set by the owner: chats sync between the PC and phones on the home network, nothing is lost, and when the same chat changed on both devices, both versions are kept.
 
@@ -109,7 +109,7 @@ A conflict copy keeps the exact title. Renaming it would count as an edit and ca
 
 Each planned write names the state it expects. Storage checks the chat's revision and version record inside the write; if either changed, the plan is dropped and made again.
 
-History grows by one entry for each change that is synced and is never trimmed. A chat synced after every reply could pass 20,000 entries within a year, so the limit is 200,000. [Storage](./lan-sync-storage.md) in step 2 is to keep entries as separate rows, and only chats that differ are to send them.
+History grows by one entry for each change that is synced and is never trimmed. A chat synced after every reply could pass 20,000 entries within a year, so the limit is 200,000. [Storage](./lan-sync-storage.md) keeps entries as separate rows, and only chats that differ send them.
 
 ## Attachments
 
@@ -169,9 +169,9 @@ Deletion records are kept for good. They are tiny, and tools that expire them le
 | Step | Result | Done when |
 |---|---|---|
 | 1 (done) | Version tracking and merge rules as a pure module | The simulation's scenarios pass as unit tests on the real code |
-| 2 | Safe apply, recovery list and journal on both storages | Killing the app at every step loses nothing |
-| 3 | Listener, pairing and pinned HTTPS | An unpaired device gets nothing |
-| 4 | Two-way sync of text, then attachments | PC and phone converge after interrupted transfers |
+| 2 (storage done, app side in progress) | Safe apply, recovery list and journal on both storages | Killing the app at every step loses nothing |
+| 3 (in progress) | Listener, pairing and pinned HTTPS | An unpaired device gets nothing |
+| 4 (engine for text done) | Two-way sync of text, then attachments | PC and phone converge after interrupted transfers |
 | 5 | Clash copies, sync status, recovery screen | The table under "What the user sees" holds on real devices |
 | 6 | Second phone, then folders and copilots | Same tests with three devices |
 
@@ -199,7 +199,7 @@ These come from the model, not from real use. Syncing right when the app opens k
 
 The real code (`packages/chatbox-core/src/sync/version-record.ts` and `clash-plan.ts`) runs through the same simulation in the unit tests: 4,000 histories and about 220,000 actions without a failure in the long run, and a shorter one in the normal suite. `SYNC_SIM_SEEDS=1000` repeats the long run. Eleven deliberate mistakes, such as skipping the recovery copy or treating a clash as equal, each made tests fail.
 
-Nothing here was run on real devices or against the app's real storage. The code facts come from reading; the main ones were checked twice.
+None of the above was run on real devices or against the app's real storage. The code facts come from reading; the main ones were checked twice.
 
 ## Biggest unknowns
 

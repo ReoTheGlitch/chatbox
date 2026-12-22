@@ -32,6 +32,7 @@
     "./ports/testing/session-row-store-contract": "./src/ports/testing/session-row-store-contract.ts",
     "./ports/testing/session-sync-store-contract": "./src/ports/testing/session-sync-store-contract.ts",
     "./sync/clash-plan": "./src/sync/clash-plan.ts",
+    "./sync/engine": "./src/sync/engine/index.ts",
     "./sync/version-record": "./src/sync/version-record.ts",
     "./session/action-gates": "./src/session/action-gates.ts",
     "./session/generation-state": "./src/session/generation-state.ts",
