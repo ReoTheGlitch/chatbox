@@ -5,6 +5,17 @@
  */
 import { z } from 'zod'
 import { CONTENT_FINGERPRINT_VERSION } from '../content-fingerprint'
+import {
+  type CommonLayout,
+  commonLayoutSchema,
+  type Filing,
+  type FolderLayout,
+  filingSchema,
+  folderLayoutSchema,
+  folderSetShape,
+  MAX_FILINGS,
+  type SyncFolder,
+} from '../folder-layout'
 import { parseVersionRecord, VERSION_RECORD_LIMITS, type VersionRecord } from '../version-record'
 import { BLOB_HASH_PATTERN, type SyncBlobKind } from './blobs'
 
@@ -28,6 +39,8 @@ export interface SyncLimits {
   depth: number
   /** UTF-16 units of one picture or file. */
   blobChars: number
+  /** UTF-16 units of all files the PC keeps in memory while phones fetch them. */
+  servingChars: number
   /** UTF-16 units sent in one piece; at most `MAX_PIECE_CHARS`. */
   pieceChars: number
 }
@@ -39,6 +52,7 @@ export const DEFAULT_SYNC_LIMITS: SyncLimits = {
   depth: 200,
   blobChars: 128 * 1024 * 1024,
   pieceChars: MAX_PIECE_CHARS,
+  servingChars: 200 * 1024 * 1024,
 }
 
 export type SyncSkipReason =
@@ -121,6 +135,8 @@ export type SyncRequest =
   | { type: 'blobs'; hashes: string[] }
   | { type: 'blob-put'; hash: string; kind: SyncBlobKind; total: number; offset: number; data: string }
   | { type: 'blob-get'; hash: string; offset: number }
+  /** `common` and `epoch`: what was kept from the last answer. */
+  | { type: 'folders'; layout: FolderLayout; common: CommonLayout | null; epoch: string | null }
 
 export type SyncResponse =
   /** `unsupported`: the PC has no store for this kind, so there is nothing to send it. */
@@ -143,6 +159,19 @@ export type SyncResponse =
   | { type: 'blob-put'; hash: string; status: 'more' | 'stored' | 'refused'; received: number }
   /** `total` is null if the PC cannot read the file. */
   | { type: 'blob-get'; hash: string; total: number | null; offset: number; data: string }
+  | {
+      type: 'folders'
+      epoch: string
+      folders: SyncFolder[]
+      /** The new folder of each chat the phone has to move. */
+      chats: Filing
+      common: CommonLayout
+      /** What the PC changed for this request. */
+      changedFolders: string[]
+      movedChats: string[]
+      /** The PC has no store for folders. */
+      unsupported?: true
+    }
   | { type: 'error'; code: 'incompatible' | 'invalid-request' | 'too-many-chats' | 'failed' }
 
 export type SyncMessage<T> = T & { protocol: typeof SYNC_PROTOCOL; fingerprint: string }
@@ -205,6 +234,13 @@ const requestSchema = z.discriminatedUnion('type', [
     data: piece,
   }),
   z.strictObject({ ...version, type: z.literal('blob-get'), hash: blobHash, offset: size }),
+  z.strictObject({
+    ...version,
+    type: z.literal('folders'),
+    layout: folderLayoutSchema,
+    common: commonLayoutSchema.nullable(),
+    epoch: z.string().max(512).nullable(),
+  }),
 ])
 
 function responseSchema(limits: SyncLimits) {
@@ -255,6 +291,17 @@ function responseSchema(limits: SyncLimits) {
       total: size.nullable(),
       offset: size,
       data: piece,
+    }),
+    z.strictObject({
+      ...version,
+      type: z.literal('folders'),
+      epoch: z.string().max(512),
+      folders: folderSetShape.folders,
+      chats: filingSchema,
+      common: commonLayoutSchema,
+      changedFolders: z.array(chatId).max(MAX_FILINGS),
+      movedChats: z.array(chatId).max(MAX_FILINGS),
+      unsupported: z.literal(true).optional(),
     }),
     z.strictObject({
       ...version,

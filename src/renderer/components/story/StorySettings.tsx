@@ -1,6 +1,6 @@
 import { LORE_LIMITS, type SessionStory } from '@chatbox/core/story'
 import NiceModal from '@ebay/nice-modal-react'
-import { Button, Stack, Textarea, TextInput } from '@mantine/core'
+import { Button, Stack, Switch, Textarea, TextInput } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
 import { getMessageText } from '@shared/utils/message'
 import { IconPlus } from '@tabler/icons-react'
@@ -81,21 +81,36 @@ export function StorySettings({
     })
   }
 
+  const trackState = (
+    <Switch
+      data-testid={TestId.story.trackState}
+      size={size}
+      label={t('Keep track of the story state')}
+      description={t('Makes one extra model call after each reply.')}
+      classNames={{ body: size === 'md' ? 'min-h-11 items-center' : undefined }}
+      checked={story?.trackState ?? false}
+      onChange={(e) => void save({ trackState: e.currentTarget.checked || undefined })}
+    />
+  )
+
   if (!story) {
     return (
-      <Button
-        data-testid={TestId.story.addLorebook}
-        variant="default"
-        size="compact-sm"
-        h={size === 'md' ? 44 : undefined}
-        className="self-start"
-        leftSection={<ScalableIcon icon={IconPlus} size={14} />}
-        onClick={async () => {
-          if (await save({ lorebook: { entries: [] } })) await openLorebook()
-        }}
-      >
-        {t('Add lorebook')}
-      </Button>
+      <Stack gap={12}>
+        {trackState}
+        <Button
+          data-testid={TestId.story.addLorebook}
+          variant="default"
+          size="compact-sm"
+          h={size === 'md' ? 44 : undefined}
+          className="self-start"
+          leftSection={<ScalableIcon icon={IconPlus} size={14} />}
+          onClick={async () => {
+            if (await save({ lorebook: { entries: [] } })) await openLorebook()
+          }}
+        >
+          {t('Add lorebook')}
+        </Button>
+      </Stack>
     )
   }
 
@@ -124,6 +139,7 @@ export function StorySettings({
           onBlur={finalInstructions.onBlur}
         />
         <LorebookRow lorebook={story.lorebook} onClick={() => void openLorebook()} />
+        {trackState}
       </Stack>
     </SettingsSection>
   )

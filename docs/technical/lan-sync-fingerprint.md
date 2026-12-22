@@ -113,6 +113,7 @@ The project lead decided the doubtful cases; they are marked "decided". Paths ar
 | `backgroundTask` | Yes, decided | App-made card, `background-follow-up.ts` |
 | `steered` | Yes, decided | `steering.ts:153` |
 | `feedback` | Yes | User rating, `MessageFeedback.tsx:59` |
+| `storyState` | Yes | Where the story stands after a reply, [story memory](./story-memory.md) |
 | `isSummary`, `compactedFiles`, `compactedLinks` | Yes, decided | Compaction |
 | `isForkMarker`, `forkedFromSessionId` | Yes | Written on copy, `session-copy-shape.ts:126` |
 | `generating`, `status` | No | Progress state, `GenerationService.ts:512` |
@@ -159,6 +160,7 @@ The project lead decided the doubtful cases; they are marked "decided". Paths ar
 | `localWorkCapabilities` | No, decided | Permission for one device, `MobileAgentModePanel.tsx:117` |
 | `agentMode` | Yes, decided | The app also locks it, `agent-mode.ts:210` |
 | `workingDirectories` | No, decided | Local paths, `useAgentModeSettingsState.ts:158` |
+| `story` (with `greetings`, `trackState`, and `scene` on lore entries) | Yes | The chat's own copy of the character's story data; no exclude list reaches inside it |
 | `providerOptions` | No | No longer read and cleared on writes, `settings-schema.ts:243` |
 | `sessionPromptContextSnapshot` | No, decided | Frozen prompt cache the app captures and reloads, `prompt-context-snapshot.ts:125` |
 

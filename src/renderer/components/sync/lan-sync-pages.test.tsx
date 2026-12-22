@@ -149,6 +149,11 @@ describe('sync page on the PC', () => {
     expect(mocks.host.setEnabled).toHaveBeenCalledWith(false)
   })
 
+  test('shows when each phone was paired', () => {
+    draw(<LanSyncPage />)
+    expect(screen.getByTestId(TestId.sync.device).textContent).toMatch(/Paired: 19\d\d-\d\d-\d\d .*No contact yet/)
+  })
+
   test('shows the code and its text, and closes when a phone pairs', async () => {
     draw(<LanSyncPage />)
     await act(async () => void fireEvent.click(screen.getByTestId(TestId.sync.pair)))
@@ -209,6 +214,7 @@ describe('sync page on the phone', () => {
         copies: 1,
         deletedThere: 3,
         skipped: [{ chatId: 'a', name: 'Holiday', side: 'pc', reason: 'attachments' }],
+        folders: { changed: 4, moved: 5 },
       }),
     })
     draw(<LanSyncPage />)
@@ -219,6 +225,8 @@ describe('sync page on the phone', () => {
       'Sent to the computer: 1',
       'kept as second chats: 1',
       'Deleted on the computer: 3',
+      'Projects changed: 4',
+      'Chats moved between projects: 5',
       'Holiday: a picture or file did not arrive, it will be tried again',
     ]) {
       expect(result).toContain(line)

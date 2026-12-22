@@ -3,7 +3,7 @@
  * another, automatic runs fail quietly with growing delays, nothing new is sent in the background, and
  * many deletions are only applied when the user says so.
  */
-import type { SessionEventBus } from '@chatbox/core/application/session'
+import type { SessionApplicationEvent, SessionEventBus } from '@chatbox/core/application/session'
 import type { SyncClient, SyncProgress, SyncResult, SyncSend } from '@chatbox/core/sync/engine'
 import type { AndroidLanSyncPlugin, LanSyncErrorCode } from '@/platform/android_lan_sync'
 import type { CharacterChangeListener } from '@/stores/memoryRuntime'
@@ -37,6 +37,8 @@ export interface LanSyncClientControllerOptions {
   /** Changes the user made to the characters; what sync writes is not reported. */
   characterChanges?: { subscribe(listener: CharacterChangeListener): () => void }
   events: Pick<SessionEventBus, 'subscribe'>
+  /** Events of what folder sync wrote itself, which must not start another sync. */
+  isOwnWrite?: (event: SessionApplicationEvent) => boolean
   lifecycle: { isActive(): boolean; subscribe(listener: (active: boolean) => void): () => void }
   deviceName: () => Promise<string>
   prefs: LanSyncPrefsStore
@@ -290,6 +292,7 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
   const delayAfter = (count: number) => retryDelays[Math.min(count, retryDelays.length - 1)]
 
   const changedSomething = (result: SyncResult) =>
+    !!(result.folders?.changed || result.folders?.moved) ||
     [result, result.characters].some(
       (part) => part.received.length + part.sent.length + part.deletedHere.length + part.deletedThere.length > 0
     )
@@ -313,6 +316,7 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
       at: now(),
       ...(await counts('chat', result)),
       characters: await counts('character', result.characters),
+      ...(result.folders ? { folders: result.folders } : {}),
     }
   }
 
@@ -410,10 +414,12 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
             }
             return
           }
+          if (options.isOwnWrite?.(event)) return
           // What sync itself writes is reported as `session-synced` or `bySync`, and must not start a sync.
           if (
             event.type === 'session-command-committed' ||
             event.type === 'session-created' ||
+            event.type === 'session-folders-changed' ||
             (event.type === 'session-deleted' && !event.bySync)
           ) {
             changed()

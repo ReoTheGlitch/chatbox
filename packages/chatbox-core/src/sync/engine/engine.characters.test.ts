@@ -435,7 +435,7 @@ describe('hostile characters', () => {
 
   it('refuses the protocol before characters', async () => {
     const pc = characterDevice('pc')
-    expect(SYNC_PROTOCOL).toBe(4)
+    expect(SYNC_PROTOCOL).toBe(5)
     for (const request of [{ type: 'heads' }, { type: 'heads', kind: 'character' }]) {
       expect(await pc.device.engine().host.handle({ ...envelope(request), protocol: 3 })).toMatchObject({
         code: 'incompatible',

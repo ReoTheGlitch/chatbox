@@ -40,6 +40,8 @@ If a sync would delete many chats (limits in [sync engine](./lan-sync-engine.md)
 
 Rules: [syncing characters](./lan-sync-characters.md).
 
+- [Folders](./lan-sync-folders.md): the result has a line for projects changed and one for chats moved between them, each only if above zero. A change to a project on the phone also starts the automatic sync.
+- The list of paired phones on the PC shows when each was paired, beside the last contact, to tell an old entry of a phone that was paired again.
 - The result counts characters on their own lines and names the skipped ones. "Everything was up to date." needs nothing from either kind.
 - The deletion question lists chats and characters apart under each side.
 - "Earlier versions" has a list for each kind; one failing to load leaves the other. A character is previewed as plain text (name, prompt, description, greetings, lorebook entries): no links and no pictures. "Restore as new character" opens My Copilots.

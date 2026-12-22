@@ -136,33 +136,59 @@ export function selectLore(
 ): LoreSelection {
   const enabled = lorebook.entries.filter((entry) => entry.enabled)
   const constant = enabled.filter((entry) => entry.constant)
-  const found = new Set(
-    match(
-      enabled.filter((entry) => !entry.constant),
-      recentTexts.slice(-(lorebook.scanDepth ?? DEFAULT_SCAN_DEPTH)),
-      constant,
+  const recent = recentTexts.slice(-(lorebook.scanDepth ?? DEFAULT_SCAN_DEPTH))
+  const keyed = enabled.filter((entry) => !entry.constant)
+  // A scene's text does not lead to other entries: it names much of the cast and would keep them all in use.
+  const found = new Set([
+    ...match(
+      keyed.filter((entry) => !entry.scene),
+      recent,
+      constant.filter((entry) => !entry.scene),
       !!lorebook.recursive
-    )
-  )
+    ),
+    ...match(
+      keyed.filter((entry) => entry.scene),
+      recent,
+      [],
+      false
+    ),
+  ])
   // Book order, not the order of discovery, settles equal `order` values.
   const triggered = enabled.filter((entry) => found.has(entry))
 
   const budget = lorebook.tokenBudget ?? DEFAULT_LORE_TOKEN_BUDGET
-  let used = 0
   const kept = new Set<LoreEntry>()
   const overBudget: LoreEntry[] = []
-  const ranked = [...constant, ...triggered].sort(
-    (a, b) => Number(!!b.constant) - Number(!!a.constant) || (b.priority ?? 0) - (a.priority ?? 0) || a.order - b.order
-  )
-  for (const entry of ranked) {
-    const cost = budget > 0 ? countTokens(entry.content) : 0
-    if (budget > 0 && used + cost <= budget) {
-      used += cost
-      kept.add(entry)
-    } else {
-      overBudget.push(entry)
+  const fill = (entries: LoreEntry[], stopWhenFull: boolean) => {
+    let used = 0
+    let full = false
+    for (const entry of entries) {
+      const cost = budget > 0 ? countTokens(entry.content) : 0
+      if (!full && budget > 0 && used + cost <= budget) {
+        used += cost
+        kept.add(entry)
+      } else {
+        overBudget.push(entry)
+        // Unless it could never fit, everything older goes too, so the summaries have no gap.
+        full ||= stopWhenFull && cost <= budget
+      }
     }
   }
+  const all = [...constant, ...triggered]
+  fill(
+    all
+      .filter((entry) => !entry.scene)
+      .sort(
+        (a, b) =>
+          Number(!!b.constant) - Number(!!a.constant) || (b.priority ?? 0) - (a.priority ?? 0) || a.order - b.order
+      ),
+    false
+  )
+  // Scenes have a budget of their own, so a long story does not push out the rest of the lorebook.
+  fill(
+    all.filter((entry) => entry.scene).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || b.order - a.order),
+    true
+  )
 
   const byOrder = (entries: LoreEntry[]) => entries.sort((a, b) => a.order - b.order)
   return {

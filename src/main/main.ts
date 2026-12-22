@@ -50,9 +50,8 @@ import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
 import { startChatboxAPIOriginProbing } from '../shared/request/chatboxai_pool'
 import { VIEW_IMAGE_MAX_READ_BYTES } from '../shared/tools/view-image'
 import { setErrorScopeTags } from '../shared/utils/sentry_policy'
-import { flushSentry, sentry } from './adapters/sentry'
+import { sentry } from './adapters/sentry'
 import { registerAgentPersonaHandlers } from './agent-persona/ipc-handlers'
-import * as analystic from './analystic-node'
 import { AppUpdater } from './app-updater'
 import * as autoLauncher from './autoLauncher'
 import { formatTooLargeFileRead, readRegularFileBytesBounded } from './bounded-file-read'
@@ -177,7 +176,17 @@ process.on('uncaughtException', (error) => {
     operation: 'uncaught_exception',
     priority: 'critical',
   })
-  void flushSentry(2000).finally(() => process.exit(1))
+  process.exit(1)
+})
+
+// Without a listener Node can end the process on a rejected promise.
+process.on('unhandledRejection', (reason) => {
+  reportMainProcessError(reason, {
+    domain: 'application',
+    handled: false,
+    operation: 'unhandled_rejection',
+    priority: 'critical',
+  })
 })
 
 const knowledgeBaseInitPromise =
@@ -973,13 +982,6 @@ ipcMain.handle('ensureProxy', (event, json) => {
 ipcMain.handle('relaunch', () => {
   app.relaunch()
   app.quit()
-})
-
-ipcMain.handle('analysticTrackingEvent', (event, dataJson) => {
-  const data = JSON.parse(dataJson)
-  analystic.event(data.name, data.params).catch((e) => {
-    log.error('analystic_tracking_event', e)
-  })
 })
 
 ipcMain.handle('getConfig', (event) => {

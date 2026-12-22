@@ -365,6 +365,11 @@ const LorebookEditor = NiceModal.create(({ lorebook, onSave, recentTexts, names 
                         <Text fz={14} truncate>
                           {entryTitle(entry)}
                         </Text>
+                        {entry.scene && (
+                          <Badge size="sm" variant="outline" color="chatbox-gray" className="flex-none">
+                            {t('Scene')}
+                          </Badge>
+                        )}
                         {used?.has(entry.id) && (
                           <Badge size="sm" variant="light" className="flex-none">
                             {t('Used now')}

@@ -15,11 +15,13 @@ The phone asks and the PC only answers. Every request can be repeated.
 3. `record`: for a possible deletion, the phone asks for the full version record.
 4. `chat`: for each chat that differs, the phone sends its version. The PC merges it, or keeps it as a second chat on a clash, and answers with the result. Conflict copies come first, and the phone applies them before the chat they came from.
 
+After the chats and characters, one `folders` request syncs [folders and filing](./lan-sync-folders.md).
+
 Files go before their chat: the phone sends what the PC lacks (`blobs`, `blob-put`) before a `chat` request, and fetches what it lacks (`blob-get`) before it applies an answer. The app gives the engine its storage as a `SyncBlobPort` (`blobs.ts`). Without one, a chat with files is skipped. `sync()` reports files and characters moved through `onProgress`.
 
-One chat or character is handled at a time, so an interruption loses nothing already done. With nothing changed, a sync is one request for each of the two kinds and reads no chat content.
+One chat or character is handled at a time, so an interruption loses nothing already done. With nothing changed, a sync is one request for each of the two kinds and one for folders, and reads no chat content.
 
-Messages carry a protocol (4) and the chat fingerprint version. If either differs, nothing is exchanged. A change of the character fingerprint needs a new protocol number. The transport must also limit the size of a message.
+Messages carry a protocol (5) and the chat fingerprint version. If either differs, nothing is exchanged. A change of the character fingerprint needs a new protocol number. The transport must also limit the size of a message.
 
 ## Characters
 

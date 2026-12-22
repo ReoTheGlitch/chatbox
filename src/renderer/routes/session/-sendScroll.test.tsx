@@ -118,7 +118,7 @@ vi.mock('@/hooks/useSessionPresentation', () => ({
 }))
 vi.mock('@/hooks/useVersion', () => ({ default: () => ({ isExceeded: false, isExceededResolved: true }) }))
 vi.mock('@/packages/initial_data', () => ({ defaultSessionsForCN: [], defaultSessionsForEN: [] }))
-vi.mock('@/packages/remote', () => ({ recordCopilotUsage: vi.fn() }))
+vi.mock('@/packages/remote', () => ({}))
 vi.mock('@/packages/session-startup-recovery', () => ({
   sessionStartupRecovery: {},
   useSessionStartupGuard: vi.fn(),

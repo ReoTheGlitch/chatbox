@@ -47,6 +47,11 @@ async function createCharacterStore(): Promise<CopilotSyncStorePort> {
   })
 }
 
+async function createFolderStore(hostId: () => Promise<string>) {
+  const { createFolderSyncStore } = await import('./folder-sync-store')
+  return createFolderSyncStore({ sessions: rendererApplication.sessions, storage, hostId, newId: uuid })
+}
+
 let blobs: Promise<SyncBlobPort> | null = null
 
 /** One for the app run: it keeps what it has read. */
@@ -79,6 +84,7 @@ async function startHost(): Promise<void> {
       return createSyncHost({
         access: await createAccess(),
         characters: await createCharacterStore(),
+        folders: await createFolderStore(async () => ''),
         blobs: await getBlobStore(),
         starters: SYNC_STARTER_CHATS,
       })
@@ -129,10 +135,12 @@ async function startClient(): Promise<void> {
       return createSyncClient({
         access: await createAccess(),
         characters: await createCharacterStore(),
+        folders: await createFolderStore(async () => (await AndroidLanSync.getState()).hostId ?? ''),
         blobs: await getBlobStore(),
         starters: SYNC_STARTER_CHATS,
       })
     },
+    isOwnWrite: (event) => rendererApplication.sessions.isSyncedFolderWrite(event),
     characterName: async (characterId) => (await getCopilotName(characterId)) ?? null,
     characterChanges: { subscribe: subscribeCharacterChanges },
     chatName: async (chatId) => {

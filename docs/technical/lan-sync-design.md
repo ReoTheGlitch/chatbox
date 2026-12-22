@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: being built. The merge rules, the content fingerprint, the storage on both platforms, the [sync engine](./lan-sync-engine.md), the [app side](./lan-sync-app.md), the [connection](./lan-sync-connection.md) and the [screens](./lan-sync-screens.md) are built and work together between the PC app and an Android emulator. So do [pictures and files](./lan-sync-attachments.md). Folders, copilots and more than one phone are still design. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
+> Status: being built. The merge rules, the content fingerprint, the storage on both platforms, the [sync engine](./lan-sync-engine.md), the [app side](./lan-sync-app.md), the [connection](./lan-sync-connection.md) and the [screens](./lan-sync-screens.md) are built and work together between the PC app and an Android emulator. So do [pictures and files](./lan-sync-attachments.md). [Characters](./lan-sync-characters.md) and [folders](./lan-sync-folders.md) sync too; folders were not yet run in the real apps. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
 
 Goal, set by the owner: chats sync between the PC and phones on the home network, nothing is lost, and when the same chat changed on both devices, both versions are kept.
 
@@ -156,7 +156,7 @@ Deletion records are kept for good. They are tiny, and tools that expire them le
 - The same message ID can hold different text after an edit, a continue or a retry. Compare content, not IDs.
 - Messages have no reliable change time: edits do not update `updatedAt`.
 - Summarising a long chat moves messages under the summary, so the same chat can have a different internal shape on each device.
-- Folders and copilots are stored outside chats. [Characters sync](./lan-sync-characters.md) as their own kind; folders come later, until then a chat arrives without its folder.
+- Folders and copilots are stored outside chats. [Characters sync](./lan-sync-characters.md) as their own kind, [folders](./lan-sync-folders.md) in their own step after the chats.
 
 ## Network limits
 
@@ -173,7 +173,7 @@ Deletion records are kept for good. They are tiny, and tools that expire them le
 | 3 (built, not yet on a phone) | Listener, pairing and pinned HTTPS | An unpaired device gets nothing |
 | 4 (done, not yet on a phone) | Two-way sync of text, then attachments | PC and phone converge after interrupted transfers |
 | 5 (built, not yet on a phone) | Clash copies, sync status, recovery screen | The table under "What the user sees" holds on real devices |
-| 6 | Second phone, then folders (characters are built) | Same tests with three devices |
+| 6 (characters and folders built) | Second phone, then folders | Same tests with three devices |
 
 ## What was tested
 

@@ -309,6 +309,43 @@ describe('prepareAgentGenerationHarness', () => {
     }
   })
 
+  test('sends the story state only in a chat that tracks it', async () => {
+    const messages: Message[] = [
+      { id: 'q', role: 'user', contentParts: [{ type: 'text', text: 'Go on.' }] },
+      {
+        id: 'a',
+        role: 'assistant',
+        contentParts: [{ type: 'text', text: 'We walk.' }],
+        storyState: { place: 'the north gate', present: [], relationships: [], openThreads: [] },
+      },
+      { id: 'q2', role: 'user', contentParts: [{ type: 'text', text: 'And then?' }] },
+    ]
+    const send = async (story?: SessionSettings['story']) => {
+      const prepared = await prepareAgentGenerationHarness({
+        session: { id: 'session-1', name: 'Session', type: 'chat' },
+        settings: { provider: ModelProviderEnum.ChatboxAI, modelId: 'test-model', story } as SessionSettings,
+        globalSettings: {} as Settings,
+        configs: { uuid: 'config-1' } as Config,
+        messages,
+        targetMsgIx: messages.length,
+        model: createMockModel(),
+        dependencies: createModelDependencies(),
+        webBrowsing: false,
+        agentModeValue: 'off',
+        agentModeLocked: false,
+        agentModeSupported: true,
+        signal: new AbortController().signal,
+        sandboxProviderFactory: () => sandboxProviderMock as unknown as SandboxProvider,
+        isPro: () => true,
+      })
+      return JSON.stringify(prepared.coreMessages)
+    }
+
+    expect(await send({ characterName: 'Vell', trackState: true })).toContain('the north gate')
+    expect(await send({ characterName: 'Vell' })).not.toContain('the north gate')
+    expect(await send()).not.toContain('the north gate')
+  })
+
   test('seeds and exposes the session library alongside the path facts', async () => {
     const buildTools = vi.spyOn(toolsBuilder, 'buildToolsForSession')
     const pathSeed = { id: 'path-file', name: 'path.csv', storageKey: 'parsed-path' }

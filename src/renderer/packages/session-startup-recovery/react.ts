@@ -1,5 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { getLogger } from '@/lib/utils'
 import { sessionStartupRecovery } from './coordinator'
+
+const log = getLogger('session-startup')
 
 export function useSessionStartupLoadTarget(sessionId: string | null): string | null {
   useSyncExternalStore(
@@ -27,12 +30,8 @@ export function useSessionStartupQueryFailure(
     sessionStartupRecovery.fail(sessionId, error)
     const diagnostic = sessionStartupRecovery.getDiagnostic(sessionId)
     if (diagnostic) {
-      void import('./reporting')
-        .then(({ reportStartupFailure }) => reportStartupFailure(sessionId, diagnostic))
-        .then((reportId) => {
-          if (reportId) sessionStartupRecovery.setReportId(sessionId, diagnostic, reportId)
-        })
-        .catch(() => {})
+      // The diagnostic holds only allow-listed messages and code locations.
+      log.error(`${diagnostic.phase} failed: ${diagnostic.errorName}: ${diagnostic.message}\n${diagnostic.stack}`)
     }
   }, [error, isError, sessionId, sessionLoadTarget])
 }

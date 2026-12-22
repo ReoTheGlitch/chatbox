@@ -2,6 +2,7 @@
 import { convertLegacyTreeToRowFormat, legacyActiveThreadId } from '../../application/session/compatibility/row-format'
 import type { SessionSyncRecovery } from '../../ports/session-sync-store'
 import { encodeSessionTree } from '../../session/session-tree/encode'
+import { remapSceneIds } from '../../story/memory'
 import type { Message, Session } from '../../types/session'
 import { decodeSnapshot, type SyncReplacement } from './content'
 
@@ -51,8 +52,11 @@ function withNewIds(session: Session, newId: () => string): Session {
       summaryMessageId: fresh(point.summaryMessageId),
       boundaryMessageId: fresh(point.boundaryMessageId),
     }))
+  const story = session.settings?.story
   return {
     ...session,
+    // An id without a message (deleted before) also gets a new one, so its scene stays, matching nothing.
+    ...(story ? { settings: { ...session.settings, story: remapSceneIds(story, fresh) } } : {}),
     id: newId(),
     messages: messages(session.messages),
     ...(session.compactionPoints ? { compactionPoints: points(session.compactionPoints) } : {}),

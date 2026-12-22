@@ -35,11 +35,6 @@ import './setup/automation_contract'
 // 引入保护代码
 import './setup/protect'
 
-// 开发环境下引入错误测试工具
-// if (process.env.NODE_ENV === 'development') {
-//   import('./utils/error-testing')
-// }
-
 // Token estimation system initialization (runs in all environments)
 
 // 引入移动端安全区域代码，主要为了解决异形屏幕的问题

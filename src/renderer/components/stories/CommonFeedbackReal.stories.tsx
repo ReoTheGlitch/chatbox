@@ -152,7 +152,7 @@ export const ErrorBoundaryStates: StoryObj = {
     <Stack gap="lg">
       <SurfaceLabel
         title="ErrorBoundary"
-        description="Actual Sentry-backed error boundary with the default app fallback, retry, reload, and details states."
+        description="Actual error boundary with the default app fallback, retry, reload, and details states."
       />
       <Paper withBorder radius="md" h={420} style={{ overflow: 'hidden' }}>
         <ErrorBoundary name="StorybookErrorBoundary">

@@ -1,7 +1,7 @@
 import { QueryKeys } from '@chatbox/react/query'
 import NiceModal from '@ebay/nice-modal-react'
 import { Box, Paper, Stack, Text } from '@mantine/core'
-import { MessageRoleEnum, ModelProviderEnum, SessionHeaderSchema, type Session } from '@shared/types'
+import { MessageRoleEnum, ModelProviderEnum, type Session, SessionHeaderSchema } from '@shared/types'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
@@ -24,7 +24,6 @@ const meta: Meta = {
     (Story) => (
       <QueryClientProvider client={queryClient}>
         <NiceModal.Provider>
-          <StorybookAnalyticsStub />
           <Box p="lg" bg="var(--chatbox-background-primary)" style={{ minHeight: 560 }}>
             <Story />
           </Box>
@@ -35,14 +34,6 @@ const meta: Meta = {
 }
 
 export default meta
-
-function StorybookAnalyticsStub() {
-  useEffect(() => {
-    window.gtag = window.gtag ?? (() => undefined)
-  }, [])
-
-  return null
-}
 
 export const ModalRegistryStates: StoryObj = {
   name: 'Modal registry real NiceModal registration preview',

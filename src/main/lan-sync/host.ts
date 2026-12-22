@@ -27,7 +27,7 @@ export interface LanSyncHostOptions {
 }
 
 const DEFAULT_PORTS = Array.from({ length: LAN_SYNC_PORT_COUNT }, (_, index) => LAN_SYNC_PORT + index)
-/** "Last seen" is saved at most this often. */
+/** "Last seen" is saved at most this often for each phone. */
 const LAST_SEEN_SAVE_MS = 60_000
 
 /** Turns sync on and off: identity, saved devices, listener, network changes and mDNS. */
@@ -45,7 +45,7 @@ export class LanSyncHost {
   private poll: NodeJS.Timeout | undefined
   private tasks: Promise<unknown> = Promise.resolve()
   private disposed = false
-  private lastSeenSaved = 0
+  private readonly lastSeenSaved = new Map<string, number>()
 
   constructor(private readonly options: LanSyncHostOptions) {
     this.store = new LanSyncStateStore(options.file, options.protector)
@@ -185,15 +185,16 @@ export class LanSyncHost {
       listDevices: () => this.data?.devices ?? [],
       addDevice: async (device) => {
         if (!this.data) throw new Error('LAN sync is off')
-        const previous = { devices: this.data.devices, port: this.data.port }
-        this.data.devices = [...previous.devices, device]
+        const previousPort = this.data.port
+        this.data.devices = [...this.data.devices, device]
         // The phone is told this port, so it is the one to keep.
-        this.data.port = this.server?.port ?? previous.port
+        this.data.port = this.server?.port ?? previousPort
         try {
           await save()
         } catch (error) {
-          this.data.devices = previous.devices
-          this.data.port = previous.port
+          // Only the new phone: another may have been removed while this was being saved.
+          this.data.devices = this.data.devices.filter((item) => item.id !== device.id)
+          this.data.port = previousPort
           throw error
         }
       },
@@ -206,8 +207,8 @@ export class LanSyncHost {
         const device = this.data?.devices.find((item) => item.id === deviceId)
         if (!device) return
         device.lastSeenAt = at
-        if (at - this.lastSeenSaved >= LAST_SEEN_SAVE_MS) {
-          this.lastSeenSaved = at
+        if (at - (this.lastSeenSaved.get(deviceId) ?? 0) >= LAST_SEEN_SAVE_MS) {
+          this.lastSeenSaved.set(deviceId, at)
           save().catch(() => {})
         }
         this.changed()

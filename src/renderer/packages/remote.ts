@@ -47,7 +47,6 @@ import type {
   ModelProvider,
   RemoteConfig,
   SessionRagConfig,
-  Settings,
 } from '../../shared/types'
 import { getOS } from './navigator'
 
@@ -154,7 +153,7 @@ const getChatboxHeaders = async () => {
 
 // ========== 各个接口方法 ==========
 
-export async function checkNeedUpdate(version: string, os: string, config: Config, settings: Settings) {
+export async function checkNeedUpdate(version: string, os: string, config: Config) {
   type Response = {
     need_update?: boolean
   }
@@ -165,7 +164,6 @@ export async function checkNeedUpdate(version: string, os: string, config: Confi
     body: {
       uuid: config.uuid,
       os: os,
-      allowReportingAndTracking: settings.allowReportingAndTracking ? 1 : 0,
     },
   })
   return !!res.need_update
@@ -223,19 +221,6 @@ export async function listCopilotsByCursor(
     body: { lang, ...filters },
   })
   return res
-}
-
-export async function recordCopilotUsage(params: {
-  id: string
-  action: 'create_session' | 'create_thread' | 'create_message' | 'use_copilot'
-}) {
-  await ofetch(`${getAPIOrigin()}/api/system_copilots/record_usage`, {
-    method: 'POST',
-    body: {
-      ...params,
-      device_id: (await platform.getConfig()).uuid,
-    },
-  })
 }
 
 export async function getRemoteConfig(config: keyof RemoteConfig) {
@@ -832,26 +817,6 @@ export async function getChatboxAIModelList(params: { licenseKey?: string; langu
     throw error
   }
   return data.data
-}
-
-export async function recordAdvancedModelListClick(params: { licenseKey: string; modelId?: string }) {
-  const afetch = await getAfetch()
-  await afetch(
-    `${getAPIOrigin()}/api/user/behavior_events/record`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getChatboxHeaders()),
-      },
-      body: JSON.stringify({
-        event: 'advanced_model_list_clicked',
-        license_key: params.licenseKey,
-        metadata: params.modelId ? { model_id: params.modelId } : undefined,
-      }),
-    },
-    { parseChatboxRemoteError: true }
-  )
 }
 
 export async function recordMessageFeedback(params: {

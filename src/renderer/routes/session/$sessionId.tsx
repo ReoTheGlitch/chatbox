@@ -40,7 +40,6 @@ import { useSessionControls } from '@/hooks/useSessionLockState'
 import { useSessionPresentation, useSessionTranscript } from '@/hooks/useSessionPresentation'
 import { cn } from '@/lib/utils'
 import { defaultSessionsForCN, defaultSessionsForEN } from '@/packages/initial_data'
-import * as remote from '@/packages/remote'
 import {
   sessionStartupRecovery,
   useSessionStartupGuard,
@@ -700,11 +699,6 @@ function RouteComponent() {
     if (!currentSession) return
     const rollback = await startNewThread(currentSession.id)
     if (!rollback) return
-    if (currentSession.copilotId) {
-      void remote
-        .recordCopilotUsage({ id: currentSession.copilotId, action: 'create_thread' })
-        .catch((error) => console.warn('[recordCopilotUsage] failed', error))
-    }
     return rollback
   }, [currentSession])
 
@@ -723,12 +717,6 @@ function RouteComponent() {
         await rendererApplication.sessions.updateSessionHeader(currentSession.id, {
           settings: currentSessionWithDefaultModel.settings,
         })
-      }
-
-      if (currentSession.copilotId) {
-        void remote
-          .recordCopilotUsage({ id: currentSession.copilotId, action: 'create_message' })
-          .catch((error) => console.warn('[recordCopilotUsage] failed', error))
       }
 
       await submitNewUserMessage(currentSession.id, {

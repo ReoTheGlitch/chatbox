@@ -60,6 +60,7 @@ import { createAttachmentResolver } from './attachment-resolver'
 import { applyLegacyToolFallback } from './legacy-tool-fallback'
 import { getOCRModel, ocrImagesInMessages } from './ocr-helper'
 import { resolveSessionPromptContextSnapshot } from './prompt-context-snapshot'
+import { resolveStoryForRequest } from './story-request'
 import { buildToolsForSession } from './tools-builder'
 
 const log = getLogger('agent-generation-harness')
@@ -397,12 +398,22 @@ export async function prepareAgentGenerationHarness(
 
   // Lore and story instructions go into this request only: tools, reasoning replay
   // and the returned prompt messages keep the user's own words.
-  const requestMsgs = settings.story
-    ? applyStoryToMessages(dropHistoryStartBeforeGreeting(promptMsgs), settings.story, {
-        countTokens: textTokenCounter(getTokenizerType({ provider: settings.provider ?? '', modelId: model.modelId })),
-        constantLore: effectiveAgentMode === 'on' ? 'inline' : 'system',
-      })
-    : promptMsgs
+  let requestMsgs = promptMsgs
+  if (settings.story) {
+    // Appending to the reply itself: it is then the last message before the target index.
+    const replyIndex = preserveLastPromptMessageToolCalls ? targetMsgIx - 1 : targetMsgIx
+    const { story, state } = await resolveStoryForRequest(
+      session.id,
+      settings.story,
+      messages.slice(0, replyIndex),
+      messages[replyIndex]?.id
+    )
+    requestMsgs = applyStoryToMessages(dropHistoryStartBeforeGreeting(promptMsgs), story, {
+      countTokens: textTokenCounter(getTokenizerType({ provider: settings.provider ?? '', modelId: model.modelId })),
+      constantLore: effectiveAgentMode === 'on' ? 'inline' : 'system',
+      state,
+    })
+  }
 
   let injectedMessages: Message[]
   let systemPrompt: string

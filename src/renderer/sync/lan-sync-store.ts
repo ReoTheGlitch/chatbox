@@ -49,6 +49,7 @@ export interface SyncSummary extends SyncCounts {
   /** When the run ended. */
   at: number
   characters: SyncCounts
+  folders?: { changed: number; moved: number }
 }
 
 export interface HeldChat {

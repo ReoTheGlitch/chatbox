@@ -1,5 +1,4 @@
 import type { SessionRowStorePort, SessionSyncStorePort } from '@chatbox/core/ports'
-import type { AnalyticsEventParams } from '@shared/analytics'
 import type { ElectronIPC } from '@shared/electron-types'
 import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
 import type {
@@ -225,22 +224,6 @@ export default class DesktopPlatform implements Platform {
   }
   public async listStoreBlobKeys(): Promise<string[]> {
     return this.ipc.invoke('listStoreBlobKeys')
-  }
-
-  public initTracking(): void {
-    // Desktop events are sent through the main-process Measurement Protocol bridge.
-  }
-  public async trackingEvent(name: string, params: AnalyticsEventParams): Promise<void> {
-    const chatboxPlatform = await this.getPlatform()
-    const dataJson = JSON.stringify({
-      name,
-      params: {
-        ...params,
-        chatbox_platform_type: 'desktop',
-        chatbox_platform: chatboxPlatform,
-      },
-    })
-    await this.ipc.invoke('analysticTrackingEvent', dataJson)
   }
 
   public async shouldShowAboutDialogWhenStartUp(): Promise<boolean> {

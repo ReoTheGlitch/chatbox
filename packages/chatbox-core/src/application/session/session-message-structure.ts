@@ -1,11 +1,12 @@
-import { recoverInterruptedMessage } from './session-generation-recovery'
+import type { SessionKnownMessageMetadata } from '../../ports/session-row-relations'
 import type { SessionMessageStructureOperation } from '../../ports/session-structure-command'
 import { isActionAvailableInMode, resolveSessionMode } from '../../session/mode-policy'
 import type { MessageRow } from '../../session/session-tree/types'
-import type { SessionKnownMessageMetadata } from '../../ports/session-row-relations'
+import { disableScenes } from '../../story/memory'
 import { MessageAnchorNotFoundError } from './message-command-types'
-import { planForkStructure } from './session-fork-command'
 import { planSessionCommand } from './session-command'
+import { planForkStructure } from './session-fork-command'
+import { recoverInterruptedMessage } from './session-generation-recovery'
 import {
   assertNewMessages,
   assertStructureGuard,
@@ -215,6 +216,10 @@ export async function planMessageStructure(
       plan.diff.deleteSessionMessages = true
       plan.diff.deleteArchivedThreads = true
       plan.result.affectedScopes = [{ type: 'session' }]
+      // In the same commit: their messages are gone, so they must not go on being sent.
+      const story = plan.record.settings?.story
+      const off = story && disableScenes(story)
+      if (off !== story) plan.record = { ...plan.record, settings: { ...plan.record.settings, story: off } }
     } else {
       plan.diff.deleteThreadMessages = [active.threadId]
       plan.result.affectedScopes = [{ type: 'thread', threadId: active.threadId }]

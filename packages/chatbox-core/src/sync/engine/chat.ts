@@ -1,6 +1,8 @@
 /** One chat on this device: read it, give it a version, plan it into a payload, execute a planned write. */
+
 import { v4 as uuid } from 'uuid'
 import type { CopilotSyncStorePort } from '../../ports/copilot-sync-store'
+import type { FolderSyncStore } from '../../ports/folder-sync-store'
 import type { SessionSyncRead, SessionSyncStorePort } from '../../ports/session-sync-store'
 import type { Session } from '../../types/session'
 import {
@@ -43,6 +45,8 @@ export interface SyncDeviceOptions {
   newId?: () => string
   now?: () => number
   limits?: Partial<SyncLimits>
+  /** Folders are not synced without it. */
+  folders?: FolderSyncStore
 }
 
 export interface LoadedChat {

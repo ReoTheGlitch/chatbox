@@ -89,8 +89,6 @@ On 模式下，AI 可在任务需要用户真实环境时通过 `user_exec` 执�
 
 > Skills 当前为桌面端能力，Web/移动端不显示相关入口。
 
-详见 [Agent Skills](./agent-skills.md)。
-
 ## 代码执行
 
 在 Chat 模式下，通过 Agent Mode 启用代码执行后，AI 可以在桌面端运行 Node.js 或平台可用的 Shell（Windows 优先 PowerShell，Bash 可选）、处理上传文件、生成可下载文件和 HTML 预览。核心文件工具不依赖 Bash 或 WSL。该能力聚焦简单文件处理和数据计算，不预装 Python 科学计算栈，也不鼓励安装大型依赖包。详见 [Chat 代码执行](./code-execution.md)。
@@ -111,5 +109,3 @@ On 模式下，AI 可在任务需要用户真实环境时通过 `user_exec` 执�
 - 对知识库进行语义搜索
 - 查看文件列表和元信息
 - 按块读取特定文档内容
-
-详见 [知识库](./knowledge-base.md)。

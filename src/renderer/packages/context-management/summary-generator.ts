@@ -64,6 +64,23 @@ function buildModelSettings(globalSettings: Settings, sessionSettings?: SessionS
   }
 }
 
+/** The model for a background summary: the cheap one, or the session's if the request does not fit that. */
+export function pickSummaryModelSettings(
+  globalSettings: Settings,
+  sessionSettings: SessionSettings | undefined,
+  fits: (contextWindow: number | undefined) => boolean
+): SessionSettings & Settings {
+  const settings = buildModelSettings(globalSettings, sessionSettings)
+  if (
+    sessionSettings?.provider &&
+    sessionSettings.modelId &&
+    !fits(getEffectiveContextWindow(globalSettings, settings.provider, settings.modelId))
+  ) {
+    return { ...globalSettings, ...sessionSettings }
+  }
+  return settings
+}
+
 export interface StreamingSummaryOptions extends SummaryGeneratorOptions {
   sessionId: string
   summaryAllowanceTokens?: number
@@ -82,18 +99,15 @@ export async function generateSummaryWithStream(options: StreamingSummaryOptions
   const language = options.language ?? globalSettings.language
   const languageName = languageNameMap[language]
 
-  let settings = buildModelSettings(globalSettings, sessionSettings)
-  // Use the session model when the request does not fit the chosen summary model.
-  const fits = summaryRequestFits({
-    messages,
-    languageName,
-    prompt: options.prompt,
-    contextWindow: getEffectiveContextWindow(globalSettings, settings.provider, settings.modelId),
-    allowanceTokens: options.summaryAllowanceTokens,
-  })
-  if (!fits && sessionSettings?.provider && sessionSettings.modelId) {
-    settings = { ...globalSettings, ...sessionSettings }
-  }
+  const settings = pickSummaryModelSettings(globalSettings, sessionSettings, (contextWindow) =>
+    summaryRequestFits({
+      messages,
+      languageName,
+      prompt: options.prompt,
+      contextWindow,
+      allowanceTokens: options.summaryAllowanceTokens,
+    })
+  )
 
   try {
     const { model, providerOptions, maxOutputTokens } = await createSummaryModel(

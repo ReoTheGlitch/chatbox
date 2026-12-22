@@ -32,7 +32,13 @@ const emptyResult = (patch: Partial<SyncResult> = {}): SyncResult => ({
 
 const committed = { type: 'session-command-committed' } as SessionApplicationEvent
 
-function setup(options: { paired?: boolean; storage?: Map<string, string> } = {}) {
+function setup(
+  options: {
+    paired?: boolean
+    storage?: Map<string, string>
+    isOwnWrite?: (event: SessionApplicationEvent) => boolean
+  } = {}
+) {
   let characterListener: CharacterChangeListener = () => {}
   const transport = {
     answer: (): Promise<{ status: number; body: string }> => Promise.resolve({ status: 200, body: '{}' }),
@@ -92,6 +98,7 @@ function setup(options: { paired?: boolean; storage?: Map<string, string> } = {}
       },
     },
     events,
+    isOwnWrite: options.isOwnWrite,
     lifecycle,
     deviceName: async () => 'Test phone',
     prefs,
@@ -537,4 +544,18 @@ describe('characters', () => {
       ['character', 'c'],
     ])
   })
+})
+
+it('syncs after a folder change made here, not after one sync made itself', async () => {
+  const own = { type: 'session-folders-changed', folders: [] } as SessionApplicationEvent
+  const h = setup({ isOwnWrite: (event) => event === own })
+  await h.controller.start()
+  await vi.advanceTimersByTimeAsync(0)
+  const before = h.runs.total
+  await h.events.publish(own)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(h.runs.total).toBe(before)
+  await h.events.publish({ type: 'session-folders-changed', folders: [] })
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(h.runs.total).toBe(before + 1)
 })

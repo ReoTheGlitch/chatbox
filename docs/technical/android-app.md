@@ -64,13 +64,13 @@ The UI calls plugins whose native source is not in the open repository. This for
 
 | Topic | Behaviour |
 |---|---|
-| Analytics and error reports | Removed from phone builds: Google Analytics, Plausible and Sentry never start, even if an imported desktop backup has reporting switched on. The build fails if a remote script returns to the page |
+| Analytics and error reports | No build has Google Analytics, Plausible, Sentry or the copilot usage report. An old backup that switched reporting on changes nothing. A test fails if one of them returns or an app page loads a remote script |
 | Update check | Off in phone builds. It sends an installation ID to Chatbox's server and only knows the official app |
 | Android cloud backup and phone-to-phone transfer | Excluded, so chats and API keys are not copied to a Google account. Use the app's own backup before changing phones |
 | System log | Off. Capacitor's debug logging would copy chat text into the phone's log |
 | Plain HTTP | Allowed, so the app can reach model servers on the local network, such as Ollama. Use `https://` for anything on the internet: Android will not block an `http://` address. `http://` model requests are sent natively, whether or not the provider's network compatibility option is on, because the page cannot fetch them. Known limit: a non-streaming native request cannot be cancelled once sent |
 
-The app still contacts Chatbox's servers for its remote configuration and for Chatbox AI features. The desktop build still contains the analytics code; its setting is under Settings, Advanced.
+Phone builds still send requests to Chatbox's servers without an account, among them a pop-up check that carries the installation ID. The full list is in [what the app still sends](./analytics.md#what-the-app-still-sends-to-chatboxs-servers).
 
 ## What was tested
 

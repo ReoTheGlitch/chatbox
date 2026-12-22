@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, cleanup } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type TestSettingsState = {
@@ -102,7 +102,6 @@ const { remoteMocks, mcpMocks, stateControls, authControls, authSubscribers } = 
   }
 })
 
-vi.mock('@sentry/react', () => ({ captureException: vi.fn() }))
 vi.mock('@/analytics/jk', () => ({ trackJkClickEvent: vi.fn() }))
 vi.mock('@/analytics/jk-events', () => ({ JK_EVENTS: {}, JK_PAGE_NAMES: { SETTING_PAGE: 'settings' } }))
 vi.mock('@/packages/mcp/controller', () => ({
@@ -157,9 +156,9 @@ vi.mock('./authInfoStore', () => ({
 
 import {
   activate,
-  useLicenseAutoValidation,
   initLoginLicenseStateReconciliation,
   reconcileLoginLicenseState,
+  useLicenseAutoValidation,
 } from './premiumActions'
 
 function resetSettings(overrides: Partial<TestSettingsState>) {

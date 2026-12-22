@@ -32,7 +32,14 @@ export const LoreEntrySchema = z.object({
   /** Higher numbers are kept first when the budget is short. */
   priority: z.number().optional(),
   /** Set on a scene summary: the messages it covers. See docs/technical/story-memory.md. */
-  scene: z.object({ firstMessageId: z.string(), lastMessageId: z.string() }).optional(),
+  scene: z
+    .object({
+      firstMessageId: z.string(),
+      lastMessageId: z.string(),
+      /** The covered messages just before the last one, so that deleting it does not lose the place. */
+      tailMessageIds: z.array(z.string()).optional(),
+    })
+    .optional(),
 })
 export type LoreEntry = z.infer<typeof LoreEntrySchema>
 

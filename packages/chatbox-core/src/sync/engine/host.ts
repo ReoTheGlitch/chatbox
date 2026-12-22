@@ -13,6 +13,7 @@ import { SyncCharacterDevice } from './character'
 import { SyncDevice, type SyncDeviceOptions } from './chat'
 import { SyncSkipChat } from './content'
 import { type LoadedItem, type SyncItemDevice, skipReason } from './device'
+import { answerFolders } from './folders'
 import {
   envelope,
   MAX_PIECE_CHARS,
@@ -31,6 +32,10 @@ type ChatResponse = Extract<SyncResponse, { type: 'chat' }>
 type PutRequest = Extract<SyncRequest, { type: 'blob-put' }>
 type GetRequest = Extract<SyncRequest, { type: 'blob-get' }>
 
+/** Files being fetched that are kept in memory, one per phone that is likely to fetch at once. */
+const MAX_SERVING = 3
+/** A file no piece of was asked for this long is dropped. */
+const SERVING_IDLE_MS = 60_000
 /** Unfinished uploads kept at once; the oldest is dropped. */
 const MAX_UPLOADS = 4
 
@@ -50,8 +55,22 @@ export function createSyncHost(options: SyncDeviceOptions): SyncHost {
   const characters = options.characters && new SyncCharacterDevice(options.characters, options)
   const { blobs, limits } = chats
   const uploads = new Map<string, Upload>()
-  /** The file being served, so it is read once. */
-  let serving: { hash: string; value: string } | null = null
+  /** Files being served, so each is read once; the least recently used first. */
+  const serving = new Map<string, string>()
+  let idle: ReturnType<typeof setTimeout> | undefined
+
+  /** Keeps a file for its next piece, within the number and the total size. */
+  function keep(hash: string, value: string): void {
+    serving.delete(hash)
+    if (value.length <= limits.servingChars) serving.set(hash, value)
+    let total = 0
+    for (const held of serving.values()) total += held.length
+    for (const [oldest, held] of serving) {
+      if (serving.size <= MAX_SERVING && total <= limits.servingChars) break
+      serving.delete(oldest)
+      total -= held.length
+    }
+  }
 
   async function missing(hashes: readonly string[]): Promise<SyncResponse> {
     const lacking: string[] = []
@@ -97,15 +116,13 @@ export function createSyncHost(options: SyncDeviceOptions): SyncHost {
   }
 
   async function get({ hash, offset }: GetRequest): Promise<SyncResponse> {
-    if (serving?.hash !== hash) {
-      serving = null
-      const value = blobs ? await readBlob(blobs, hash) : null
-      if (value === null) return { type: 'blob-get', hash, total: null, offset, data: '' }
-      serving = { hash, value }
-    }
-    const { value } = serving
+    const value = serving.get(hash) ?? (blobs ? await readBlob(blobs, hash) : null)
+    if (value === null) return { type: 'blob-get', hash, total: null, offset, data: '' }
     const data = value.slice(offset, offset + Math.min(limits.pieceChars, MAX_PIECE_CHARS))
-    if (offset + data.length >= value.length) serving = null
+    if (offset + data.length >= value.length) serving.delete(hash)
+    else keep(hash, value)
+    clearTimeout(idle)
+    if (serving.size) idle = setTimeout(() => serving.clear(), SERVING_IDLE_MS)
     return { type: 'blob-get', hash, total: value.length, offset, data }
   }
 
@@ -344,11 +361,23 @@ export function createSyncHost(options: SyncDeviceOptions): SyncHost {
     const parsed = parseRequest(input)
     if (!parsed.ok) return { type: 'error', code: parsed.code }
     const { request } = parsed
-    if (request.type !== 'blob-get') serving = null
     try {
       if (request.type === 'blobs') return await missing(request.hashes)
       if (request.type === 'blob-put') return await put(request)
       if (request.type === 'blob-get') return await get(request)
+      if (request.type === 'folders') {
+        if (options.folders) return await answerFolders(options.folders, request)
+        return {
+          type: 'folders',
+          epoch: '',
+          folders: [],
+          chats: {},
+          common: { folders: [], chats: {}, alone: {} },
+          changedFolders: [],
+          movedChats: [],
+          unsupported: true,
+        }
+      }
       if (request.kind === 'chat') return await about(chats, request)
       return characters ? await about(characters, request) : without(request)
     } catch {

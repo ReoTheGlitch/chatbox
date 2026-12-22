@@ -18,6 +18,8 @@ export const lmStudioProvider = defineProvider({
         topP: config.settings.topP,
         maxOutputTokens: config.settings.maxTokens,
         stream: config.settings.stream,
+        // Phones need the native transport: LM Studio is plain HTTP on another machine.
+        useProxy: config.dependencies.platformType === 'mobile' || config.providerSetting.useProxy,
       },
       config.dependencies
     )

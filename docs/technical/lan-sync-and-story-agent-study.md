@@ -116,7 +116,7 @@ These papers test story generation, not interactive RP.
 ## Privacy
 
 - The fork is public. Never commit chats, backups, characters, API keys, `.env` files, signing keys or addresses. Test data must be invented.
-- The app ships Google Analytics, Plausible and Sentry code. This fork's phone builds strip it; the desktop build still has it.
+- Google Analytics, Plausible, Sentry and the usage reports to Chatbox are removed from every build; the app still contacts Chatbox's servers ([analytics](./analytics.md), [error logging](./sentry-error-reporting.md)).
 
 ## What was tested
 

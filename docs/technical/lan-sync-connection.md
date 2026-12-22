@@ -41,6 +41,20 @@ Code: `src/main/lan-sync/` and `src/shared/lan-sync/`. The listener runs in Elec
 - While sync is on, closing the window hides it. Quit ends the app as before.
 - Nothing from a request, token or code is logged.
 
+## Several phones
+
+One PC can have up to 16 paired phones. Each has its own token, and each syncs with the PC only, so a change goes from one phone to another through the PC.
+
+- Phones of one model report the same name. The PC adds a number to the later one: `Name (2)`.
+- "Last contact" is kept and saved for each phone.
+- A phone that is paired again appears as a new entry. The PC cannot know it is the same phone, so the old entry stays until it is removed, and it counts towards the 16.
+- The label on a conflict copy says "From phone", not which phone. Naming it would not be cheap: the engine is not told which phone sent a request, and the name would have to be stored with the copy and synced.
+- Only three sync requests are held at once. If a fourth phone syncs at the same moment, its sync stops with "unavailable" and is tried again later.
+
+Tested with two and with three phones, in `src/renderer/sync/two-phones.test.ts`: the real HTTPS server, pairing, window bridge, controllers and engines, with storage in memory. A chat with a picture and a character going from one phone to the others; a chat and a character with a picture changed on the PC and on every phone; delete on one phone against edit on another, in both orders; delete against no change; all phones syncing at the same time while files move both ways; a phone removed in the middle of its sync while the others go on, then paired again; pairing again while still listed; a phone away for many changes, with more deletions than it applies unasked; an old version of a chat imported on one phone. Each case ends with all devices holding the same chats and characters, and further syncs changing nothing.
+
+Not tested: real phones, more than three, a large backup file through the app's import, a phone whose network drops while another syncs, and speed with large files when several phones transfer at once. The PC keeps up to three files, 200 million characters together, in memory while phones fetch them; how much memory that takes was not measured.
+
 ## Phone side
 
 Code: `android/app/src/main/java/org/chatboxce/lan/sync/`, used only through `src/renderer/platform/android_lan_sync.ts`.

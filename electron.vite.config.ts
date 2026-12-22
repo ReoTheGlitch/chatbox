@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module'
 import path, { resolve } from 'node:path'
-import { sentryVitePlugin } from '@sentry/vite-plugin'
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type ElectronViteConfig, externalizeDepsPlugin } from 'electron-vite'
@@ -77,39 +76,6 @@ export function injectReleaseDate(): Plugin {
           injectTo: 'head-prepend',
         },
       ]
-    },
-  }
-}
-
-/**
- * Vite plugin to remove the third-party analytics scripts from phone builds.
- * Fails the build if upstream changes the tags, so they cannot return unnoticed.
- */
-export function removeAnalyticsScripts(): Plugin {
-  const analyticsScript =
-    /<script\b[^>]*\bsrc="https:\/\/(?:www\.googletagmanager\.com|plausible\.midway\.run)\/[^"]*"[^>]*>\s*<\/script>/g
-  return {
-    name: 'remove-analytics-scripts',
-    transformIndexHtml(html) {
-      const cleaned = html.replace(analyticsScript, '')
-      if (/<script\b[^>]*\bsrc="https?:/.test(cleaned)) {
-        throw new Error(
-          'Phone builds must not load remote scripts: update removeAnalyticsScripts in electron.vite.config.ts'
-        )
-      }
-      return cleaned
-    },
-  }
-}
-
-/**
- * Vite plugin to replace Plausible data-domain for web builds
- */
-export function replacePlausibleDomain(): Plugin {
-  return {
-    name: 'replace-plausible-domain',
-    transformIndexHtml(html) {
-      return html.replace('data-domain="app.chatboxai.app"', 'data-domain="web.chatboxai.app"')
     },
   }
 }
@@ -198,14 +164,6 @@ export function getRendererDevServerConfig(env: {
   }
 }
 
-const inferredRelease = process.env.SENTRY_RELEASE || packageJson.version
-const inferredDist = process.env.SENTRY_DIST || undefined
-
-process.env.SENTRY_RELEASE = inferredRelease
-if (inferredDist) {
-  process.env.SENTRY_DIST = inferredDist
-}
-
 export default defineConfig(({ mode }) => {
   const isProduction = mode === 'production'
   const isWeb = process.env.CHATBOX_BUILD_PLATFORM === 'web'
@@ -233,22 +191,6 @@ export default defineConfig(({ mode }) => {
           isProduction
         ),
         utilityProcessEntry('on-device-embedding-worker', 'src/main/on-device-embedding/worker.ts', [], isProduction),
-        process.env.SENTRY_AUTH_TOKEN
-          ? sentryVitePlugin({
-              authToken: process.env.SENTRY_AUTH_TOKEN,
-              org: 'sentry',
-              project: 'chatbox',
-              url: 'https://sentry.midway.run/',
-              release: {
-                name: inferredRelease,
-                ...(inferredDist ? { dist: inferredDist } : {}),
-              },
-              sourcemaps: {
-                assets: isProduction ? 'release/app/dist/main/**' : 'output/main/**',
-              },
-              telemetry: false,
-            })
-          : undefined,
       ].filter(Boolean),
       build: {
         outDir: isProduction ? 'release/app/dist/main' : undefined,
@@ -331,29 +273,11 @@ export default defineConfig(({ mode }) => {
         injectViewportContent(isDesktop),
         isWeb ? injectBaseTag() : undefined,
         injectReleaseDate(),
-        isWeb ? replacePlausibleDomain() : undefined,
-        isMobile ? removeAnalyticsScripts() : undefined,
         visualizer({
           filename: 'release/app/dist/renderer/stats.html',
           open: false,
           title: 'Renderer Process Dependency Analysis',
         }),
-        process.env.SENTRY_AUTH_TOKEN
-          ? sentryVitePlugin({
-              authToken: process.env.SENTRY_AUTH_TOKEN,
-              org: 'sentry',
-              project: 'chatbox',
-              url: 'https://sentry.midway.run/',
-              release: {
-                name: inferredRelease,
-                ...(inferredDist ? { dist: inferredDist } : {}),
-              },
-              sourcemaps: {
-                assets: isProduction ? 'release/app/dist/renderer/**' : 'output/renderer/**',
-              },
-              telemetry: false,
-            })
-          : undefined,
       ].filter(Boolean),
       build: {
         outDir: isProduction ? 'release/app/dist/renderer' : undefined,

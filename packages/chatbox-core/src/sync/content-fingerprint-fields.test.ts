@@ -158,6 +158,10 @@ describe('message fields', () => {
     isForkMarker: included(true, false),
     forkedFromSessionId: included(),
     feedback: included('like', 'dislike'),
+    storyState: included(
+      { place: 'mill', present: [], relationships: [], openThreads: [] },
+      { place: 'pier', present: [], relationships: [], openThreads: [] }
+    ),
   }
   classifies('message', MessageSchema.shape, table)
   const place = (field: string, value: unknown) => withMessage({ [field]: value })
@@ -316,6 +320,21 @@ describe('settings fields', () => {
   const place = (field: string, value: unknown) => session({ settings: { [field]: value } })
   check(table, place)
   check({ aFieldFromTheFuture: included() }, place)
+})
+
+describe('a chat’s story', () => {
+  const entry = { id: 'e', keys: [], content: 'c', enabled: true, order: 1 }
+  const scene = (last: string) => ({ entries: [{ ...entry, scene: { firstMessageId: 'm1', lastMessageId: last } }] })
+  const place = (field: string, value: unknown) =>
+    session({ settings: { story: { characterName: 'Vessa', [field]: value } } })
+  check(
+    {
+      greetings: included(['hello'], ['hello', 'hi']),
+      trackState: included(true, false),
+      lorebook: included(scene('m2'), scene('m3')),
+    },
+    place
+  )
 })
 
 describe('fork and compaction fields', () => {

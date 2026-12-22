@@ -17,7 +17,6 @@ export {
   searchCopilots,
 } from './CopilotService'
 export {
-  type CopilotUsageAction,
   FeaturedCopilotClient,
   type FeaturedCopilotClientOptions,
   type FeaturedCopilotFilters,

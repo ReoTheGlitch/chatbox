@@ -1,8 +1,8 @@
 import { fetchLMStudioModels } from '../../../models/lmstudio-models'
 import { createJsonTransport } from '../../../models/ollama-models'
 import OpenAICompatible, { type OpenAICompatibleSettings } from '../../../models/openai-compatible'
-import type { ModelDependencies } from '../../../types/adapters'
 import type { ProviderModelInfo } from '../../../types'
+import type { ModelDependencies } from '../../../types/adapters'
 import { normalizeOpenAIApiHostAndPath } from '../../../utils/llm_utils'
 
 interface Options extends OpenAICompatibleSettings {}
@@ -22,6 +22,7 @@ export default class LMStudio extends OpenAICompatible {
         topP: options.topP,
         maxOutputTokens: options.maxOutputTokens,
         stream: options.stream,
+        useProxy: options.useProxy,
       },
       dependencies
     )

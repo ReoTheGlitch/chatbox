@@ -37,7 +37,6 @@ import { useHomeWelcomeCardMode } from '@/hooks/useHomeWelcomeCardMode'
 import { clearMessageDraft, messageDraftStorageKey } from '@/hooks/useMessageInput'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { getRouter } from '@/navigation'
-import * as remote from '@/packages/remote'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { resolveChatboxLicenseDefaultModel } from '@/stores/defaultChatModel'
 import { getHasCompletedFirstSuccessfulChat } from '@/stores/firstSuccessfulChat'
@@ -314,12 +313,6 @@ function Index() {
         undefined,
         { copilotName: selectedCopilot?.name }
       )
-
-      if (session.copilotId) {
-        void remote
-          .recordCopilotUsage({ id: session.copilotId, action: 'create_session' })
-          .catch((error) => console.warn('[recordCopilotUsage] failed', error))
-      }
 
       // Transfer knowledge base / Work Mode settings from newSessionState to the actual
       // session, then clear it so nothing bleeds into the next new chat. (workingDirectories

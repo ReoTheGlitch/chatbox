@@ -33,12 +33,8 @@ const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000
 
 async function checkNeedUpdate(version: string): Promise<boolean> {
   try {
-    const [config, settings, os] = await Promise.all([
-      platform.getConfig(),
-      platform.getSettings(),
-      platform.getPlatform(),
-    ])
-    return await remote.checkNeedUpdate(version, os, config, settings)
+    const [config, os] = await Promise.all([platform.getConfig(), platform.getPlatform()])
+    return await remote.checkNeedUpdate(version, os, config)
   } catch (e) {
     console.error('Failed to check for updates:', e)
     return false

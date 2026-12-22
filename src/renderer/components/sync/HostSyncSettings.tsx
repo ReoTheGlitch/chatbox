@@ -127,11 +127,13 @@ function HostSettings({ state }: { state: LanSyncHostState }) {
               key={device.id}
               testId={TestId.sync.device}
               label={device.name}
-              description={
+              description={[
+                // Tells an old entry of a phone that was paired again from the new one.
+                t('Paired: {{date}}', { date: dayjs(device.pairedAt).format('YYYY-MM-DD HH:mm') }),
                 device.lastSeenAt
                   ? t('Last contact: {{time}}', { time: dayjs(device.lastSeenAt).format('YYYY-MM-DD HH:mm') })
-                  : t('No contact yet')
-              }
+                  : t('No contact yet'),
+              ].join(' · ')}
               control={
                 <Button
                   variant="subtle"

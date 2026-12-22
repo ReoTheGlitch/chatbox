@@ -8,7 +8,7 @@ export const CHATBOX_BUILD_PLATFORM = (process.env.CHATBOX_BUILD_PLATFORM || 'un
   | 'android'
   | 'web'
 
-/** This fork's phone builds never report usage or errors, whatever the setting says. */
+/** This fork's phone builds run no tracking setup and no update check. */
 export const TELEMETRY_AVAILABLE = CHATBOX_BUILD_TARGET !== 'mobile_app'
 
 export const CHATBOX_BUILD_CHANNEL = (process.env.CHATBOX_BUILD_CHANNEL || 'unknown') as 'unknown' | 'google_play'

@@ -109,3 +109,25 @@ describe('createSessionStory', () => {
     expect(createSessionStory({ name: 'Vell' })).toBeUndefined()
   })
 })
+
+describe('story state and greetings', () => {
+  const chat = [msg('s', 'system', 'Be Vell.'), msg('u', 'user', 'Open the gate.')]
+  const state = { place: 'the north gate', present: ['Vell'], relationships: [], openThreads: ['the key'] }
+
+  it('puts the state before the triggered lore, out of the system prompt', () => {
+    const [system, user] = applyStoryToMessages(chat, story, { ...options, state })
+    expect(text(system)).not.toContain('north gate')
+    expect(text(user)).toMatch(/^<story_background>\n[\s\S]*Place: the north gate[\s\S]*guards the gate/)
+  })
+
+  it('adds the state to a story without a lorebook', () => {
+    const result = applyStoryToMessages(chat, { characterName: 'Vell' }, { ...options, state })
+    expect(text(result[1])).toContain('Open threads:\n- the key')
+  })
+
+  it('keeps the greetings of a new chat', () => {
+    const character = { greetings: ['Hello, {{user}}.', 'Again.'] }
+    expect(createSessionStory({ name: 'Vell', character })?.greetings).toEqual(character.greetings)
+    expect(createSessionStory({ name: 'Vell', character: { greetings: [] } })).toEqual({ characterName: 'Vell' })
+  })
+})

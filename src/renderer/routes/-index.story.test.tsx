@@ -54,7 +54,7 @@ vi.mock('@/hooks/useHomeWelcomeCardMode', () => ({ useHomeWelcomeCardMode: () =>
 vi.mock('@/hooks/useMessageInput', () => ({ clearMessageDraft: vi.fn(), messageDraftStorageKey: vi.fn() }))
 vi.mock('@/hooks/useScreenChange', () => ({ useIsSmallScreen: () => false }))
 vi.mock('@/navigation', () => ({ getRouter: vi.fn() }))
-vi.mock('@/packages/remote', () => ({ recordCopilotUsage: async () => {} }))
+vi.mock('@/packages/remote', () => ({}))
 vi.mock('@/stores/authInfoStore', () => ({ useAuthInfoStore: () => false }))
 vi.mock('@/stores/defaultChatModel', () => ({ resolveChatboxLicenseDefaultModel: () => undefined }))
 vi.mock('@/stores/firstSuccessfulChat', () => ({ getHasCompletedFirstSuccessfulChat: async () => true }))

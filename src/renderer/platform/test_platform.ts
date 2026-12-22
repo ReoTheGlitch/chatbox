@@ -8,7 +8,6 @@
  */
 
 import { InMemorySessionRowStore, InMemorySessionSyncStore } from '@chatbox/core/testing'
-import type { AnalyticsEventParams } from '@shared/analytics'
 import * as defaults from '@shared/defaults'
 import type { Config, Language, Settings, ShortcutSetting } from '@shared/types'
 import { v4 as uuidv4 } from 'uuid'
@@ -264,16 +263,6 @@ export default class TestPlatform implements Platform {
       this.settings = defaults.settings()
     }
     return this.settings
-  }
-
-  // ============ 追踪 ============
-
-  public initTracking(): void {
-    // no-op in test
-  }
-
-  public trackingEvent(name: string, params: AnalyticsEventParams): void {
-    // no-op in test
   }
 
   // ============ 通知 ============

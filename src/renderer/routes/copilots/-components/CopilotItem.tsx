@@ -20,7 +20,6 @@ import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { CopyLabel } from '@/components/sync/CopyLabel'
 import { useMyCopilots } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
-import * as remote from '@/packages/remote'
 import { isConflictCopy } from '@/sync/copies'
 import CopilotAvatar from './CopilotAvatar'
 import CopilotDetailModal from './CopilotDetailModal'
@@ -87,10 +86,6 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
   const fromPhone = type === 'local' && isConflictCopy(copilot.id)
 
   const handleUse = (detail: CopilotDetail) => {
-    void remote
-      .recordCopilotUsage({ id: detail.id, action: 'use_copilot' })
-      .catch((error) => console.warn('[recordCopilotUsage] failed', error))
-
     // A lorebook is too large for the address; a character copilot is always a saved one.
     navigate({ to: '/', search: detail.character ? { copilotId: detail.id } : { copilot: JSON.stringify(detail) } })
   }

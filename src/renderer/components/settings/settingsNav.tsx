@@ -211,7 +211,6 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   { page: 'data', id: 'archived-chats', label: 'Archived Chats' },
   { page: 'advanced', id: 'proxy', label: 'Network Proxy' },
   { page: 'advanced', id: 'diagnostic-logs', label: 'Diagnostic Logs' },
-  { page: 'advanced', id: 'error-reporting', label: 'Error Reporting' },
   ...(platform.type === 'desktop'
     ? ([
         { page: 'about', id: 'auto-launch', label: 'Launch at system startup' },

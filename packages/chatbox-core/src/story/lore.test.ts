@@ -116,3 +116,34 @@ describe('selectLore', () => {
     expect(selectLore({ entries, recursive: true }, ['link0x'], () => 1).triggered).toHaveLength(21)
   })
 })
+
+describe('selectLore with scenes', () => {
+  const countTokens = (text: string) => text.length
+  const base = { keys: [], enabled: true, constant: true }
+  const sceneAt = (n: number, content = 'xxxx') => ({
+    ...base,
+    id: `s${n}`,
+    content,
+    order: 10 + n,
+    priority: n,
+    scene: { firstMessageId: `a${n}`, lastMessageId: `b${n}` },
+  })
+  const own = { ...base, id: 'own', content: 'yyyyyyyy', order: 0 }
+
+  it('drops the oldest scenes first and leaves the other entries their budget', () => {
+    const result = selectLore({ tokenBudget: 8, entries: [own, sceneAt(1), sceneAt(2), sceneAt(3)] }, [], countTokens)
+    expect(result.constant.map((entry) => entry.id)).toEqual(['own', 's2', 's3'])
+    expect(result.overBudget.map((entry) => entry.id)).toEqual(['s1'])
+  })
+
+  it('leaves no gap between kept scenes', () => {
+    const entries = [sceneAt(1, 'x'), sceneAt(2, 'xxxxxx'), sceneAt(3)]
+    expect(selectLore({ tokenBudget: 8, entries }, [], countTokens).constant.map((entry) => entry.id)).toEqual(['s3'])
+  })
+
+  it('does not let a scene bring up other entries', () => {
+    const keyed = { id: 'k', keys: ['lantern'], content: 'k', enabled: true, order: 1 }
+    const book = { recursive: true, entries: [sceneAt(1, 'the lantern'), keyed] }
+    expect(selectLore(book, [], countTokens).triggered).toEqual([])
+  })
+})

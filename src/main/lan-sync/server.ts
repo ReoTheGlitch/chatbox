@@ -117,6 +117,14 @@ function cleanDeviceName(name: string): string {
   return Array.from(cleaned).slice(0, 64).join('') || 'Phone'
 }
 
+/** Phones of one model report the same name, so a later one gets a number. */
+function unusedName(name: string, devices: readonly StoredDevice[]): string {
+  const used = new Set(devices.map((device) => device.name))
+  let candidate = name
+  for (let number = 2; used.has(candidate); number++) candidate = `${name} (${number})`
+  return candidate
+}
+
 export class LanSyncServer {
   private readonly limits: LanSyncServerLimits
   private readonly now: () => number
@@ -425,7 +433,7 @@ export class LanSyncServer {
     const token = randomBytes(32).toString('base64url')
     const device: StoredDevice = {
       id: randomBytes(16).toString('base64url'),
-      name: cleanDeviceName(deviceName),
+      name: unusedName(cleanDeviceName(deviceName), this.options.storage.listDevices()),
       tokenHash: Buffer.from(sha256(token)).toString('base64url'),
       pairedAt: this.now(),
       lastSeenAt: null,

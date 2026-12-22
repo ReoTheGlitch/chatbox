@@ -46,12 +46,14 @@ import {
 } from '@/analytics/deepseek-import'
 import platform from '@/platform'
 import { IndexedDBBackupWorkspace } from '@/storage/BackupWorkspace'
+import { StorageKey } from '@/storage/storage-key'
 import {
   notifyCharacterChange,
   reloadCopilotDefinitions,
   rendererMemoryService,
   replaceMyCopilotsForImport,
 } from '@/stores/memoryRuntime'
+import { resetFolderSync } from '@/sync/folder-sync-state'
 import { rendererApplication } from './renderer-application'
 
 export interface RendererBackupSnapshot {
@@ -294,6 +296,12 @@ class RendererBackupService {
                 })
               if (key === MY_COPILOTS_STORAGE_KEY)
                 return replaceMyCopilotsForImport(value, () => options.storage.set(key, value))
+              // Before the list is replaced, so an old one is not taken for the newest filing.
+              if (key === StorageKey.SessionFolders)
+                return resetFolderSync({
+                  getItemRaw: async <T>(name: string) => (await rawKV.get<T>(name)) ?? null,
+                  setItemNow: (name, saved) => rawKV.set(name, saved),
+                }).then(() => options.storage.set(key, value))
               return options.storage.set(key, value)
             },
           },

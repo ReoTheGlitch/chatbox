@@ -50,6 +50,23 @@ describe('character fingerprint', () => {
       { screenshots: [] },
       { character: { greetings: ['hello', ''], lorebook: { entries: [] } } },
       { character: undefined },
+      {
+        character: {
+          greetings: ['hello'],
+          lorebook: {
+            entries: [
+              {
+                id: 'e',
+                keys: [],
+                content: 'c',
+                enabled: true,
+                order: 1,
+                scene: { firstMessageId: 'm1', lastMessageId: 'm2' },
+              },
+            ],
+          },
+        },
+      },
     ]) {
       expect(changed(change), JSON.stringify(change)).not.toBe(hash(base()))
     }

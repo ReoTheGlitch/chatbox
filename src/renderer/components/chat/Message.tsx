@@ -98,6 +98,8 @@ import { ScalableIcon } from '../common/ScalableIcon'
 import Loading from '../icons/Loading'
 import { ReasoningContentUI, StepTimelineUI } from '../message-parts/StepTimelineUI'
 import { MessageArtifactsUI, ToolCallPartUI } from '../message-parts/ToolCallPartUI'
+import { GreetingSwitcher } from '../story/GreetingSwitcher'
+import { StoryStateLine } from '../story/StoryStateLine'
 import { MessageAttachmentGrid } from './MessageAttachmentGrid'
 import MessageErrTips from './MessageErrTips'
 import MessageStatuses, { PreparingToolCallStatus } from './MessageLoading'
@@ -201,6 +203,10 @@ interface Props {
   /** The message follows every summary of the active conversation, so it can take a new compaction point. */
   compactHereAvailable?: boolean
   atForkPoint?: boolean
+  /** The first message of its thread and not written by a model, so another greeting may be chosen. */
+  isOpening?: boolean
+  /** `show`: this reply holds the latest story state. `offer`: it is the latest reply and has none yet. */
+  storyStatus?: 'show' | 'offer'
 }
 
 const BackgroundTaskNotificationUI: FC<{ task: MessageBackgroundTask; className?: string }> = ({ task, className }) => {
@@ -252,6 +258,8 @@ const _Message: FC<Props> = (props) => {
     forkSwitcher,
     compactHereAvailable = false,
     atForkPoint = false,
+    isOpening = false,
+    storyStatus,
   } = props
 
   const { t } = useTranslation()
@@ -1257,6 +1265,16 @@ const _Message: FC<Props> = (props) => {
         )}
         {leadingStatuses && leadingStatuses.length > 0 && <div className="mt-2">{statusElements}</div>}
       </div>
+      {isOpening && !readOnly && sessionMode === 'chat' && (
+        <GreetingSwitcher
+          sessionId={sessionId}
+          msg={msg}
+          disabled={sessionLocks.anyReplyGenerating || generationLocked}
+        />
+      )}
+      {storyStatus && !showGenerating && (
+        <StoryStateLine sessionId={sessionId} msg={msg} canUpdate={!readOnly && sessionMode === 'chat'} />
+      )}
     </>
   )
 

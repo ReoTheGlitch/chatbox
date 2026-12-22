@@ -15,4 +15,6 @@ export enum StorageKey {
   CopilotSync = 'copilot-sync',
   CopilotSyncRecovery = 'copilot-sync-recovery',
   CopilotSyncRecoveryDamaged = 'copilot-sync-recovery-damaged',
+  // Folder sync of this device. Never exported in backups or written by an import.
+  FolderSync = 'folder-sync',
 }

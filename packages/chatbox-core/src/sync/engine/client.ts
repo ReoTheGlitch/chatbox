@@ -6,6 +6,7 @@ import { SyncCharacterDevice } from './character'
 import { SyncDevice, type SyncDeviceOptions } from './chat'
 import { SyncSkipChat } from './content'
 import { type LoadedItem, type SyncItemDevice, skipReason } from './device'
+import { forgetFilings, type SyncFolderCounts, syncFolders } from './folders'
 import {
   envelope,
   MAX_BLOB_HASHES,
@@ -58,6 +59,8 @@ export interface SyncResult extends SyncItems {
   /** `too-many-chats`: the PC has more than one sync handles; repeating it will not help. */
   error: 'transport' | 'invalid-response' | 'too-many-chats' | 'host' | 'local' | null
   characters: SyncItems
+  /** Absent where folders were not synced. */
+  folders?: SyncFolderCounts
 }
 
 const noItems = (): SyncItems => ({
@@ -325,7 +328,9 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     send: SyncSend,
     confirmed: ReadonlySet<string>,
     result: SyncItems,
-    run: Transfers
+    run: Transfers,
+    /** Told which chats are deleted on either side, before anything is written. */
+    beforeWrites?: (gone: (chatId: string) => boolean) => Promise<void>
   ): Promise<void> {
     const failed = await device.commitAll()
     const response = await ask(send, { type: 'heads', kind: device.kind }, 'heads')
@@ -356,6 +361,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     const deletions = await countDeletions(device, send, mine, theirs, confirmed, result)
 
     const here = new Set((await device.list()).filter((entry) => entry.present).map((entry) => entry.id))
+    await beforeWrites?.((id) => !here.has(id) || theirs.get(id)?.hash === null)
     // Copies this device lacks and may get next time: until then, the chat they came from is not replaced.
     const waiting = new Set<string>()
     const transient = (reason: SyncSkipReason) =>
@@ -461,14 +467,33 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       }
       return code !== 'local' && code !== 'too-many-chats'
     }
+    const { folders } = options
+    /** Folders need their chats, so they are left alone if the chats did not sync. */
+    let fileFolders = !!folders
     try {
-      await exchange(chats, send, new Set(confirmedDeletions), result, run)
+      await exchange(chats, send, new Set(confirmedDeletions), result, run, async (gone) => {
+        if (!folders) return
+        try {
+          await forgetFilings(folders, gone)
+        } catch {
+          fileFolders = false
+          stopped(new SyncStopped('interrupted', 'local'))
+        }
+      })
     } catch (error) {
+      fileFolders = false
       if (stopped(error)) return result
     }
     if (characters) {
       try {
         await exchange(characters, send, new Set(confirmedCharacterDeletions), result.characters, run)
+      } catch (error) {
+        stopped(error)
+      }
+    }
+    if (folders && fileFolders) {
+      try {
+        result.folders = await syncFolders(folders, (request) => ask(send, request, 'folders'))
       } catch (error) {
         stopped(error)
       }

@@ -84,7 +84,7 @@ flowchart TD
 ## 验证与维护
 
 - 单元/DOM 测试覆盖先定位后创建分支、准备失败、用户取消、会话归属变化及编辑草稿保留；release-1.24 的 5 个相关测试文件共 134 项通过。
-- [桌面回归用例](../../test/automation/desktop/mock/transcript-regeneration-follow.spec.ts)覆盖两个入口分别从尾部和历史位置操作，以及两种长回复场景，逐帧检查先到旧尾部、再出现新分支，且没有持续往返位移。
+- 上游的桌面回归用例（`transcript-regeneration-follow.spec.ts`，本仓库未包含）覆盖两个入口分别从尾部和历史位置操作，以及两种长回复场景，逐帧检查先到旧尾部、再出现新分支，且没有持续往返位移。
 - iOS 26.4 Capacitor 模拟器验证了长历史会话的两个入口，包含软键盘打开时编辑重发；生成完成后均到达底部。
 - 基于 main `5f5cb3cc19186450cd66d05229fad1a9eb73208c` 的同一修复构建已由用户在 Electron 和 iOS 模拟器手测确认。
 

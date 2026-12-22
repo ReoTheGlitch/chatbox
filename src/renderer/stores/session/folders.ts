@@ -2,6 +2,8 @@ import { directoryFolderName, findDirectoryFolder, normalizeWorkingDirectory } f
 import type { SessionFolder } from '@shared/types'
 import { v4 as uuidv4 } from 'uuid'
 import { rendererApplication } from '@/app/renderer-application'
+import storage from '@/storage'
+import { markFolderDeleted } from '@/sync/folder-sync-state'
 import { uiStore } from '../uiStore'
 
 /**
@@ -31,9 +33,13 @@ export async function renameSessionFolder(folderId: string, name: string): Promi
 
 /** Removes the folder; its sessions are listed as unfiled again. */
 export async function deleteSessionFolder(folderId: string): Promise<void> {
-  await rendererApplication.sessions.updateSessionFolders((folders) =>
-    folders.filter((folder) => folder.id !== folderId)
-  )
+  let existed = false
+  await rendererApplication.sessions.updateSessionFolders((folders) => {
+    existed = folders.some((folder) => folder.id === folderId)
+    return folders.filter((folder) => folder.id !== folderId)
+  })
+  // After the list is saved: a crash in between brings the folder back instead of deleting it elsewhere.
+  if (existed) await markFolderDeleted(storage, folderId)
   uiStore.getState().setSessionFolderCollapsed(folderId, false)
 }
 

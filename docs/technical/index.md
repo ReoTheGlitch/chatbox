@@ -47,8 +47,9 @@
 | [Windows 原生代码执行](./windows-sandbox.md) | Windows 代码执行根因分析、SRT/Codex 方案对比、当前最小原生支持（放弃隔离）与未来强隔离演进 |
 | [构建与部署](./build-and-deployment.md) | 构建工具链、依赖管理、签名打包、CI/CD |
 | [自动更新系统](./auto-updater.md) | electron-updater 机制、状态管理、Feed URL Fallback、本地测试方法 |
-| [Sentry 错误上报](./sentry-error-reporting.md) | 错误覆盖范围、统一分类、采样降噪、去重与隐私规则 |
-| [产品分析上报](./analytics.md) | GA 客户端 DAU、Plausible 页面趋势、跨平台事件与追踪授权边界 |
+| [错误日志](./sentry-error-reporting.md) | 不再上报错误；错误只写入本地日志的内容与限制（英文） |
+| [使用情况追踪](./analytics.md) | 本 fork 已移除的使用情况追踪、仍会发给 Chatbox 服务器的请求及防回归测试（英文） |
+| [Windows ARM64 libsql 原生模块](./libsql-win32-arm64.md) | 自编译二进制的来源、构建与校验 |
 | [VibeDrop HTML 发布](./vibedrop-publish.md) | 跨仓发布链路、鉴权、可见性、内容审核和运行时依赖的实施记录 |
 
 ## 文档定位

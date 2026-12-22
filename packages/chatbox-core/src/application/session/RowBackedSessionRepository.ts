@@ -58,6 +58,7 @@ import {
   type SessionResourceLibraryView,
 } from '../../session/resource-library'
 import type { MessageRow, SessionRecordV2, SessionRowRecord, ThreadRow } from '../../session/session-tree/types'
+import { remapSceneIds } from '../../story/memory'
 import { type Message, type SessionHeader, SessionHeaderSchema } from '../../types/session'
 import { abortError, throwIfAborted } from '../../utils/abort'
 import { applySessionMessageDerivedPatch, type SessionMessageDerivedPatch } from './message-derived-data'
@@ -89,7 +90,7 @@ import {
   type StructurePlan,
 } from './session-structure-plan'
 import { currentThreadIdentity, planThreadStructure } from './session-thread-command'
-import { copyThreadMetadata, stageSessionCopy } from './session-thread-copy'
+import { copiedMessageId, copyThreadMetadata, stageSessionCopy } from './session-thread-copy'
 import { SessionTokenEntryCache } from './session-token-entry-cache'
 
 export interface RowBackedSessionRepositoryOptions {
@@ -750,6 +751,14 @@ export class RowBackedSessionRepository implements SessionRowRepositoryPort {
       activeThreadId: request.targetSessionId,
       name: request.scope.type === 'thread' ? state.thread.name || sourceRecord.name : sourceRecord.name,
       settings,
+    }
+    // Messages get new ids in a copy; scene summaries must go on pointing at them.
+    const story = record.settings?.story
+    if (story) {
+      record.settings = {
+        ...record.settings,
+        story: remapSceneIds(story, (id) => copiedMessageId(record.id, id)),
+      }
     }
     const mapThreadId = (id: string) =>
       id === sourceThreadId ? record.id : uuidv5(`${record.id}\u0000thread\u0000${id}`, uuidv5.URL)

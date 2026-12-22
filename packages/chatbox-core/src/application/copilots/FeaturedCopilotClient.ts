@@ -1,8 +1,6 @@
 import type { CopilotDetail } from '@shared/types'
 import { isCopilotDetail } from './CopilotService'
 
-export type CopilotUsageAction = 'use_copilot' | 'create_session' | 'create_thread' | 'create_message'
-
 export interface FeaturedCopilotFilters {
   lang: string
   limit?: number
@@ -19,7 +17,6 @@ export interface FeaturedCopilotPage {
 export interface FeaturedCopilotClientOptions {
   request(input: string, init?: RequestInit): Promise<Response>
   apiOrigin: string | (() => string)
-  deviceId(): Promise<string>
 }
 
 type CopilotRequestSignal = NonNullable<Parameters<FeaturedCopilotClientOptions['request']>[1]>['signal']
@@ -57,18 +54,6 @@ export class FeaturedCopilotClient {
     // Character cards are only imported by the user, never taken from the server.
     const data = result.data.map(({ character: _character, ...copilot }) => copilot)
     return { data, next_cursor: result.next_cursor ?? null }
-  }
-
-  async recordUsage(id: string, action: CopilotUsageAction): Promise<void> {
-    try {
-      await this.options.request(this.url('/api/system_copilots/record_usage'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action, device_id: await this.options.deviceId() }),
-      })
-    } catch {
-      // Usage recording is best effort and cannot interrupt a local action.
-    }
   }
 
   private url(path: string): string {

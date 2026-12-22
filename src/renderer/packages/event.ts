@@ -1,12 +1,6 @@
 import type { AnalyticsEventParams } from '@shared/analytics'
-import platform from '@/platform'
-import { settingsStore } from '@/stores/settingsStore'
-import { TELEMETRY_AVAILABLE } from '@/variables'
 
-export function trackingEvent(name: string, params: AnalyticsEventParams = {}) {
-  const allowReportingAndTracking = settingsStore.getState().allowReportingAndTracking
-  if (!TELEMETRY_AVAILABLE || !allowReportingAndTracking) {
-    return
-  }
-  platform.trackingEvent(name, params)
-}
+/**
+ * Does nothing: this fork has no usage tracking. Kept so upstream call sites merge cleanly.
+ */
+export function trackingEvent(_name: string, _params: AnalyticsEventParams = {}) {}

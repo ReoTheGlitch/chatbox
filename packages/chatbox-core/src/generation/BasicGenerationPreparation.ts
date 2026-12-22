@@ -7,6 +7,7 @@ import type { MemoryToolContext } from '@shared/types/agent-persona'
 import { resolveRequestReasoningReplay } from '@shared/utils/reasoning-control'
 import type { ToolSet } from 'ai'
 import { applyStoryToMessages } from '../story/apply'
+import type { SessionStory, StoryState } from '../story/types'
 import type { GenerationPreparationPort, GenerationPreparationRequest } from './GenerationService'
 import { textTokenCounter } from './mid-run-compaction'
 import { prepareModelMessages } from './model-message-preparation'
@@ -24,6 +25,13 @@ export interface BasicGenerationPreparationOptions<TContext> {
   attachmentPolicy?: Pick<AttachmentPolicy, 'workspacePath'>
   /** Where a story chat's always-on lore goes; Work Mode keeps it with the triggered lore. */
   constantLore?: 'system' | 'inline'
+  /** Story memory that needs the chat's stored path, which the request messages may hold only in part. */
+  resolveStory?(
+    sessionId: string,
+    story: SessionStory,
+    before: readonly Message[],
+    replyId: string | undefined
+  ): Promise<{ story: SessionStory; state?: StoryState }>
   prepareTools?(
     request: GenerationPreparationRequest<TContext>,
     promptMessages: Message[]
@@ -104,12 +112,23 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
       providerOptions: request.providerOptions,
     })
     const { story, provider } = request.settings
-    const requestMessages = story
-      ? applyStoryToMessages(dropHistoryStartBeforeGreeting(promptMessages), story, {
-          countTokens: textTokenCounter(getTokenizerType({ provider: provider ?? '', modelId: request.model.modelId })),
-          constantLore: this.options.constantLore ?? 'system',
-        })
-      : promptMessages
+    let requestMessages = promptMessages
+    if (story) {
+      const replyIndex = request.preserveLastPromptMessageToolCalls
+        ? request.targetMessageIndex - 1
+        : request.targetMessageIndex
+      const resolved = (await this.options.resolveStory?.(
+        request.session.id,
+        story,
+        request.messages.slice(0, replyIndex),
+        request.messages[replyIndex]?.id
+      )) ?? { story }
+      requestMessages = applyStoryToMessages(dropHistoryStartBeforeGreeting(promptMessages), resolved.story, {
+        countTokens: textTokenCounter(getTokenizerType({ provider: provider ?? '', modelId: request.model.modelId })),
+        constantLore: this.options.constantLore ?? 'system',
+        state: resolved.state,
+      })
+    }
     const preparedMessages = await prepareModelMessages({
       messages: requestMessages,
       model: request.model,

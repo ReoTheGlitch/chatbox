@@ -70,6 +70,7 @@ import { buildTranscriptRenderItems, type MessageRenderItem } from './message-re
 import { SessionPreparationStatus } from './SessionPreparationStatus'
 import SummaryMessage from './SummaryMessage'
 import { createSendFollowIntent, sendFromHistoryFollowsTail } from './send-follow-intent'
+import { getOpeningMessageIds, getStoryStatus } from './story-rows'
 import { getTranscriptFirstItemIndex, getTranscriptItemLocation, withTopInset } from './transcript-virtuoso-position'
 
 type Transcript = ReturnType<typeof useSessionTranscript>
@@ -175,6 +176,18 @@ const MessageList = forwardRef<
     }
     return ids
   }, [transcript.rows, headerRead.activeThreadId])
+  const trackState =
+    session.type !== 'picture' && sessionMode === 'chat' && Boolean(session.settings?.story?.trackState)
+  const storyStatusById = useMemo(
+    () =>
+      getStoryStatus(transcript.rows, {
+        activeThreadId: headerRead.activeThreadId,
+        atTail: !transcript.hasNewer,
+        tracking: trackState,
+      }),
+    [transcript.rows, transcript.hasNewer, headerRead.activeThreadId, trackState]
+  )
+  const openingIds = useMemo(() => getOpeningMessageIds(transcript.rows), [transcript.rows])
   const attachedForkPivotIds = useMemo(
     () => new Set([...forkByHeadId.values()].map(({ pivotId }) => pivotId)),
     [forkByHeadId]
@@ -767,6 +780,8 @@ const MessageList = forwardRef<
         forkSwitcher={forkSwitcher}
         compactHereAvailable={compactHereIds.has(message.id)}
         atForkPoint={Boolean(headFork) || (row.fork?.count ?? 0) > 1}
+        isOpening={openingIds.has(message.id)}
+        storyStatus={storyStatusById.get(message.id)}
       />
     )
     // Small screens let each message own the 20px gap above it; wide layouts add space around user turns here.

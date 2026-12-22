@@ -1,5 +1,5 @@
-# Error handling and Sentry
+# Error handling
 
-The current error-reporting architecture, classification, sampling, deduplication, and privacy rules are documented in [`docs/technical/sentry-error-reporting.md`](docs/technical/sentry-error-reporting.md).
+Errors are only written to the local app log; see [`docs/technical/sentry-error-reporting.md`](docs/technical/sentry-error-reporting.md).
 
-The Sentry SDK owns global browser error and unhandled-rejection capture. Do not add parallel `window` listeners or intercept `console.error`; explicit handled failures should use `reportError()` with stable domain and operation tags.
+`setup/global_error_log.ts` owns the global browser error and unhandled-rejection listeners. Explicit handled failures should use `reportError()` with stable domain and operation tags.

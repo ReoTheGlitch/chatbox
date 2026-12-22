@@ -201,7 +201,6 @@ function _otherI18nKeys(t: (key: string) => string) {
   t('Archived Chats')
   t('Network Proxy')
   t('Diagnostic Logs')
-  t('Error Reporting')
   t('Launch at system startup')
   t('Automatic updates')
   t('Beta updates')

@@ -5,15 +5,13 @@ import type { Settings } from '@shared/types'
 import localforage from 'localforage'
 import i18n from '@/i18n'
 import { getLogger } from '@/lib/utils'
-import { getRouter, getRouteSessionId } from '@/navigation'
+import { getRouteSessionId } from '@/navigation'
 import { sessionStartupRecovery } from '@/packages/session-startup-recovery'
 import { initMainProcessTokenUsage } from '@/packages/token-usage'
 import platform from '@/platform'
 import { initSessionPresentationBindings } from '@/session-bootstrap'
-import { initGoogleAnalyticsTracking } from '@/setup/ga_init'
+import { initGlobalErrorLog } from '@/setup/global_error_log'
 import { initJkTracking } from '@/setup/jk_analytics_init'
-import { initPlausibleTracking } from '@/setup/plausible_init'
-import { initSentry } from '@/setup/sentry_init'
 import { initSessionAttachmentRagMaintenance } from '@/setup/session_attachment_rag_maintenance'
 import { type SessionMigrationTrickleHandle, startSessionMigrationTrickle } from '@/setup/session-migration-trickle'
 import { initLastUsedModelStore } from '@/stores/lastUsedModelStore'
@@ -48,6 +46,7 @@ function isSessionWorkInFlight(): boolean {
 
 /** Runs the pre-render migration and telemetry phase in its historical order. */
 export async function initializeRenderer(): Promise<void> {
+  initGlobalErrorLog()
   log.info('initializeApp')
   const apiOriginStore = localforage.createInstance({ name: 'chatboxcache' })
   startChatboxAPIOriginProbing({
@@ -69,13 +68,7 @@ export async function initializeRenderer(): Promise<void> {
     migrationError = error
   }
 
-  // Migrate persisted consent before any settings-backed telemetry initializes.
-  await initSentry()
   if (TELEMETRY_AVAILABLE) {
-    void initGoogleAnalyticsTracking()
-    void initPlausibleTracking((onResolved) => {
-      getRouter().subscribe('onResolved', ({ hrefChanged }) => onResolved(hrefChanged))
-    })
     void initJkTracking()
   }
   initMainProcessTokenUsage()

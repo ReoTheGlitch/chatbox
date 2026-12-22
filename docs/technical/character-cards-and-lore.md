@@ -104,7 +104,7 @@ Known limits:
 
 - Changing your name in a running chat affects lore and final instructions, not the prompt and greeting already written.
 - Work Mode cuts a copilot's prompt at 40,000 characters.
-- Another greeting can only be chosen before the chat starts.
+- Choosing another greeting in a running chat is described in [story memory](./story-memory.md).
 - The translations were written by an agent and not checked by native speakers.
 
 ## Tested with the real apps

@@ -18,6 +18,7 @@ import { prepareMobileMCPTools } from '@/packages/mcp/mobile-tools'
 import { parseLinkTool, webSearchTool } from '@/packages/model-calls/toolsets/web-search'
 import { PROVIDERS_WITH_PARSE_LINK } from '@/packages/web-search'
 import platform from '@/platform'
+import { resolveStoryForRequest } from '@/stores/session/story-request'
 import * as settingActions from '@/stores/settingActions'
 import { settingsStore } from '@/stores/settingsStore'
 import { CapacitorWorkspace } from './CapacitorWorkspace'
@@ -105,6 +106,7 @@ export async function prepareCapacitorWorkMode(
   const prepared = await new BasicGenerationPreparation<ModelDependencies>({
     attachmentPolicy: { workspacePath: workspaceInputPath },
     constantLore: 'inline',
+    resolveStory: resolveStoryForRequest,
     prepareTools: async () => ({
       ...memory,
       tools,

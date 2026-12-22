@@ -35,12 +35,7 @@ describe('session startup diagnostics', () => {
     if (!first) throw new Error('missing diagnostic')
     sessionStartupRecovery.fail('s', error)
     expect(sessionStartupRecovery.getDiagnostic('s')).toBe(first)
-    sessionStartupRecovery.setReportId('s', first, 'confirmed')
-    expect(sessionStartupRecovery.getDiagnostic('s')?.reportId).toBe('confirmed')
     sessionStartupRecovery.fail('s', new Error('Active thread projection is unavailable'))
-    expect(sessionStartupRecovery.getDiagnostic('s')?.reportId).toBeUndefined()
-    sessionStartupRecovery.setReportId('s', first, 'late')
-    expect(sessionStartupRecovery.getDiagnostic('s')?.reportId).toBeUndefined()
     sessionStartupRecovery.settle('s')
     expect(sessionStartupRecovery.getDiagnostic('s')).toBeUndefined()
   })
@@ -93,9 +88,6 @@ it('keeps the first frame of header-less stacks and never parses multi-line exce
     'readHeader@capacitor://localhost/assets/index.abc.js:3:14\nread@capacitor://localhost/assets/read.js?v=1:5:6'
   const header = createStartupDiagnostic(safari, 'read')
   expect(header.stack).toBe('at index.abc.js:3:14\nat read.js:5:6')
-  expect(header.reportStack).toBe(
-    '    at capacitor://localhost/assets/index.abc.js:3:14\n    at capacitor://localhost/assets/read.js:5:6'
-  )
   const multiline = new Error('first line\nsee /Users/private-user/secret-notes.js:1:1')
   multiline.stack = `Error: ${multiline.message}\n    at read (file:///app/out/renderer/assets/index.js:7:8)`
   const diagnostic = createStartupDiagnostic(multiline, 'read')

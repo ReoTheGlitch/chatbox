@@ -73,6 +73,8 @@ A file is stored under `<kind>:sync:<hash>`, the kind the chat uses it as. Only 
 
 A transfer that breaks off starts that file again; finished files are kept. The PC holds at most four unfinished uploads, in memory only.
 
+**Files being fetched** stay in the PC's memory so that two phones fetching at once do not have them read and hashed again for every piece: at most 3 files and 200 Mi characters together, dropped with the last piece or after a minute without a request (`host.files.test.ts`). Memory use was not measured.
+
 ## Limits
 
 - One file: 128 Mi characters, about 96 MB for a picture or binary file. A chat with a bigger one is skipped (`attachment-too-large`).

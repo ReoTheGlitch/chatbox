@@ -108,6 +108,21 @@ describe('LanSyncHost', () => {
     expect(second.getState().devices[0].lastSeenAt).not.toBeNull()
   })
 
+  it('tells two phones of one model apart and saves when each was last seen', async () => {
+    const host = createHost({ ports: await freePorts(1) })
+    await host.init()
+    await host.setEnabled(true)
+    const one = await pair(host)
+    const two = await pair(host)
+    expect(host.getState().devices.map((device) => device.name)).toEqual(['Test phone', 'Test phone (2)'])
+    // One right after the other: the first must not use up the second's save.
+    await one.client.ping(one.token)
+    await two.client.ping(two.token)
+    await host.dispose()
+    const saved = JSON.parse(await fs.promises.readFile(file, 'utf8')).devices
+    expect(saved.map((device: { lastSeenAt: number | null }) => typeof device.lastSeenAt)).toEqual(['number', 'number'])
+  })
+
   it('stops listening when turned off and keeps the pairing for later', async () => {
     const host = createHost({ ports: await freePorts(1) })
     await host.init()

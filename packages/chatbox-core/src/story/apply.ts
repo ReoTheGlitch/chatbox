@@ -3,7 +3,15 @@ import { cloneDeep } from 'lodash'
 import type { Message } from '../types/session'
 import { selectLore } from './lore'
 import { applyMacros } from './macros'
-import type { CharacterProfile, Lorebook, LoreEntry, SessionStory } from './types'
+import { renderStoryState } from './memory'
+import {
+  type CharacterProfile,
+  LORE_LIMITS,
+  type Lorebook,
+  type LoreEntry,
+  type SessionStory,
+  type StoryState,
+} from './types'
 
 const START_TEXT = '[Start of the story]'
 
@@ -46,7 +54,12 @@ const background = (content: string, note: string) =>
 export function applyStoryToMessages(
   messages: Message[],
   story: SessionStory,
-  options: { countTokens: (text: string) => number; constantLore: 'system' | 'inline' }
+  options: {
+    countTokens: (text: string) => number
+    constantLore: 'system' | 'inline'
+    /** The latest story state before the reply being written. */
+    state?: StoryState
+  }
 ): Message[] {
   const names = { char: story.characterName, user: story.userName }
   let systemLore = ''
@@ -64,6 +77,8 @@ export function applyStoryToMessages(
       inlineLore = joinContent([...constant, ...triggered].sort((a, b) => a.order - b.order))
     }
   }
+  // It changes every turn, so like the triggered lore it stays out of the system prompt.
+  if (options.state) inlineLore = [renderStoryState(options.state), inlineLore].filter(Boolean).join('\n\n')
   const instructions = applyMacros(story.finalInstructions ?? '', names).trim()
 
   const before = inlineLore
@@ -120,5 +135,8 @@ export function createSessionStory(
     ...(userName?.trim() && { userName: userName.trim() }),
     ...(character.finalInstructions && { finalInstructions: character.finalInstructions }),
     ...(character.lorebook && { lorebook: cloneDeep(character.lorebook) }),
+    // Kept so that another greeting can be chosen in the running chat.
+    ...(character.greetings.length > 0 &&
+      character.greetings.join('').length <= LORE_LIMITS.chars && { greetings: [...character.greetings] }),
   }
 }

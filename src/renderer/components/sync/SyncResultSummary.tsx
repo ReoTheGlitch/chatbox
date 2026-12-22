@@ -20,6 +20,8 @@ export function SyncResultSummary({ summary }: { summary: SyncSummary }) {
     characters.deletedHere > 0 && t('Characters deleted on this phone: {{count}}', { count: characters.deletedHere }),
     characters.deletedThere > 0 &&
       t('Characters deleted on the computer: {{count}}', { count: characters.deletedThere }),
+    !!summary.folders?.changed && t('Projects changed: {{count}}', { count: summary.folders.changed }),
+    !!summary.folders?.moved && t('Chats moved between projects: {{count}}', { count: summary.folders.moved }),
   ].filter((line): line is string => !!line)
 
   return (

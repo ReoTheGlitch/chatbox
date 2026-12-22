@@ -42,13 +42,12 @@ allowBuilds:
 
   # The remaining install scripts are either compile-from-source fallbacks whose
   # prebuilt binaries already arrive through optionalDependencies
-  # (@parcel/watcher, @sentry/cli, esbuild), or scripts with no effect on this
+  # (@parcel/watcher, esbuild), or scripts with no effect on this
   # repo: core-js and core-js-pure print a funding banner, protobufjs prints a
   # version-scheme warning, msw copies a service worker only when package.json
   # declares an `msw` key, and electron-winstaller stages 7-Zip for the Squirrel
   # target while Windows packaging builds nsis.
   "@parcel/watcher": false
-  "@sentry/cli": false
   core-js: false
   core-js-pure: false
   electron-winstaller: false
