@@ -26,7 +26,6 @@ describe('Copilot query definitions', () => {
     const client = new FeaturedCopilotClient({
       request,
       apiOrigin: 'https://api.example.com',
-      deviceId: async () => 'device',
     })
     const definitions = createCopilotQueryDefinitions(client)
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -64,7 +63,6 @@ describe('Copilot query definitions', () => {
     const client = new FeaturedCopilotClient({
       request,
       apiOrigin: 'https://api.example.com',
-      deviceId: async () => 'device',
     })
     const queries = new QueryClient()
     const options = { ...createCopilotQueryDefinitions(client).list('en'), retry: false }
@@ -98,7 +96,6 @@ describe('Copilot query definitions', () => {
     const client = new FeaturedCopilotClient({
       request,
       apiOrigin: 'https://api.example.com',
-      deviceId: async () => 'device',
     })
     const options = createCopilotQueryDefinitions(client).list('en')
     const queries = new QueryClient()

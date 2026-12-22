@@ -1,4 +1,7 @@
 import NiceModal from '@ebay/nice-modal-react'
+import LorebookEditor from '../components/story/LorebookEditor'
+import SceneSummaryDialog from '../components/story/SceneSummaryDialog'
+import StoryStateDialog from '../components/story/StoryStateDialog'
 import CopilotSettingsModal from '../routes/copilots/-components/CopilotSettingsModal'
 import AgentModeRewardClaimSuccess from './AgentModeRewardClaimSuccess'
 import AppStoreRating from './AppStoreRating'
@@ -48,3 +51,6 @@ NiceModal.register('model-edit', ModelEdit)
 NiceModal.register('thread-name-edit', ThreadNameEdit)
 NiceModal.register('vibedrop-publish', VibedropPublish)
 NiceModal.register('copilot-settings', CopilotSettingsModal)
+NiceModal.register('lorebook-editor', LorebookEditor)
+NiceModal.register('scene-summary', SceneSummaryDialog)
+NiceModal.register('story-state', StoryStateDialog)

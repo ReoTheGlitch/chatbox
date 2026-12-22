@@ -13,12 +13,21 @@ function sendToRenderer(win: BrowserWindow | null, channel: string, data?: unkno
   }
 }
 
+/**
+ * The update servers deliver the official app, which has no LAN sync: installing one of its versions would
+ * remove this fork's features. Turn this on only together with own feed URLs.
+ */
+export const UPDATES_ENABLED = false
+
 export class AppUpdater {
   private getWindow: () => BrowserWindow | null
   private isChecking = false
   private suppressError = false
 
-  constructor(getWindow: () => BrowserWindow | null) {
+  constructor(
+    getWindow: () => BrowserWindow | null,
+    private readonly enabled = UPDATES_ENABLED
+  ) {
     this.getWindow = getWindow
 
     log.transports.file.level = 'info'
@@ -82,7 +91,7 @@ export class AppUpdater {
     })
 
     const settings = getSettings()
-    if (settings.autoUpdate) {
+    if (this.enabled && settings.autoUpdate) {
       setTimeout(() => this.tryUpdate().catch((e) => log.error('auto_updater: startup check failed', e)), 5_000)
       setInterval(
         () => this.tryUpdate().catch((e) => log.error('auto_updater: scheduled check failed', e)),
@@ -93,6 +102,7 @@ export class AppUpdater {
   }
 
   async tryUpdate() {
+    if (!this.enabled) throw new Error('This version does not update itself. Install new versions by hand.')
     if (this.isChecking) {
       log.info('auto_updater: check already in progress, skipping')
       return null

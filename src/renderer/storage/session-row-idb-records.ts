@@ -11,6 +11,25 @@ export const ROW_TRANSFER_STAGE = 'rowTransferStage'
 export const SESSION_INDEX = 'bySession'
 export const THREAD_ORDER_INDEX = 'byThreadOrder'
 export const STATUS_INDEX = 'byStatus'
+/** Finds every revision head (`threadOrder` -2) without reading the thread rows. */
+export const THREAD_HEAD_INDEX = 'byOrder'
+/**
+ * LAN sync data. Never part of `ROW_STORES`: row writes, deletes and cleanup loops must not touch it.
+ */
+export const SYNC_RECORD_STORE = 'syncRecords'
+export const SYNC_HISTORY_STORE = 'syncHistory'
+export const SYNC_MERGED_STORE = 'syncMerged'
+export const SYNC_RECOVERY_STORE = 'syncRecovery'
+export const SYNC_RECOVERY_CONTENT_STORE = 'syncRecoveryContent'
+export const SYNC_JOURNAL_STORE = 'syncJournal'
+export const SYNC_STORES = [
+  SYNC_RECORD_STORE,
+  SYNC_HISTORY_STORE,
+  SYNC_MERGED_STORE,
+  SYNC_RECOVERY_STORE,
+  SYNC_RECOVERY_CONTENT_STORE,
+  SYNC_JOURNAL_STORE,
+]
 export const ROW_STORES = [
   SESSION_ROW_THREAD_STORE,
   SESSION_ROW_MESSAGE_STORE,

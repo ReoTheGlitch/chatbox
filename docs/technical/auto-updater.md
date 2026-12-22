@@ -4,6 +4,8 @@
 
 桌面端使用 **electron-updater** 实现自动更新。本文档描述更新机制、状态管理和测试方法。
 
+> **This fork:** automatic updates are off (`UPDATES_ENABLED` in `src/main/app-updater.ts`). The servers deliver the official app, which has no LAN sync, and would install it when the app quits. "Check for updates" says that new versions are installed by hand. The rest of this page describes the official app.
+
 ---
 
 ## 架构概览

@@ -1,10 +1,12 @@
 import { Button, Flex, Text } from '@mantine/core'
-import { IconChevronLeft, IconChevronRight, IconPlus, IconSearch } from '@tabler/icons-react'
+import { TestId } from '@shared/automation/testids'
+import { IconChevronLeft, IconChevronRight, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react'
 import { createFileRoute, Outlet, useCanGoBack, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { ICON_SIZE, ICON_STROKE_WIDTH, IconButton } from '@/components/common/IconButton'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import Page from '@/components/layout/Page'
+import { CardImport } from '@/components/story/CardImport'
 import { useMyCopilots } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import CopilotSearchField, { CopilotSearchModeContext } from './-components/CopilotSearchField'
@@ -144,6 +146,18 @@ export function RouteComponent() {
               aria-label={t('Search copilots...')}
               onClick={openSmallSearch}
             />
+            <CardImport>
+              {(pick) => (
+                <IconButton
+                  data-testid={TestId.story.importCard}
+                  icon={IconUpload}
+                  size="lg"
+                  iconSize={ICON_SIZE.touch}
+                  aria-label={t('Import character card')}
+                  onClick={pick}
+                />
+              )}
+            </CardImport>
             <IconButton
               icon={IconPlus}
               size="lg"
@@ -160,6 +174,21 @@ export function RouteComponent() {
               autoFocus={Boolean(searchTerm)}
               onSearch={handleSearch}
             />
+            <CardImport>
+              {(pick) => (
+                <Button
+                  data-testid={TestId.story.importCard}
+                  variant="default"
+                  size="xs"
+                  leftSection={
+                    <ScalableIcon icon={IconUpload} size={ICON_SIZE.inline} strokeWidth={ICON_STROKE_WIDTH} />
+                  }
+                  onClick={pick}
+                >
+                  {t('Import character card')}
+                </Button>
+              )}
+            </CardImport>
             <Button
               variant="default"
               size="xs"

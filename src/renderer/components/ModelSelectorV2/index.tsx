@@ -658,7 +658,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                       onClose={() => setMobileDetail(null)}
                       onUpgradeClick={() => {
                         if (pageName) trackUpgradeModelClick(pageName, 'upgrade_modal', mobileDetail.modelId)
-                        proTrial.reportUpgradeClick(mobileDetail.modelId)
                       }}
                       onClaimProTrial={
                         proTrial.canClaim ? () => claimProTrial('upgrade_modal', mobileDetail.modelId) : undefined
@@ -724,7 +723,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 upgradeLink={desktopDetail.upgradeLink}
                 onUpgradeClick={() => {
                   if (pageName) trackUpgradeModelClick(pageName, 'upgrade_modal', desktopDetail.model.modelId)
-                  proTrial.reportUpgradeClick(desktopDetail.model.modelId)
                 }}
                 onClaimProTrial={
                   proTrial.canClaim ? () => claimProTrial('upgrade_modal', desktopDetail.model.modelId) : undefined

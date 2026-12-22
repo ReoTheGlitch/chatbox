@@ -67,9 +67,12 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
     requestUrl = 'https://cors-proxy.chatboxai.app/proxy-api/completions'
   }
 
+  // The Android page is https://localhost with mixed content disabled, so WebView fetch cannot reach http:// servers.
+  const mobileNative = platform.type === 'mobile' && (useProxy || nativeBackgroundStream || /^\s*http:/i.test(url))
+
   const makeRequest = async () => {
     let res: Response
-    if (platform.type === 'mobile' && (useProxy || nativeBackgroundStream)) {
+    if (mobileNative) {
       res = await handleMobileRequest(requestUrl, method, headers, body, signal)
     } else if (platform.type === 'desktop' && useProxy && !isLocalHost(url)) {
       res = await desktopDirectRequestFromWindow(requestUrl, method, headers, body, signal)

@@ -11,8 +11,11 @@ import type { CopilotDetail } from '@shared/types'
 import { type CopilotMemoryStateToken, parseCopilotMemoryStateTokens } from '@shared/types/agent-persona'
 import { getDefaultStore } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
+import { v4 as uuid } from 'uuid'
 import storage from '@/storage'
 import { nonSessionStorageKey } from '@/storage/non-session-key'
+import { resetCopilotSyncForImport, sameDefinition, setDeletedMark } from '@/sync/copilot-sync-state'
+import { CharacterChangedBySyncError, type CharacterSaveGuard } from '@/sync/open-editors'
 
 /**
  * An `atomWithStorage` that also keeps its current value in a module-level mirror.
@@ -79,7 +82,17 @@ function createMirroredListAtom<T>(
     }
     return value
   }
-  return { atom: listAtom, read, update, reload, peek: () => current }
+
+  /** Show a list that is already saved, without writing it again. */
+  const publish = (value: T[]): void => {
+    replacingFromStorage = true
+    try {
+      void getDefaultStore().set(listAtom, value)
+    } finally {
+      replacingFromStorage = false
+    }
+  }
+  return { atom: listAtom, read, update, reload, publish, peek: () => current }
 }
 
 /** Keep preference writes durable and ordered. */
@@ -170,23 +183,110 @@ export function withCopilotDefinitionsLock<T>(
   return run
 }
 
-export function addOrUpdateMyCopilot(target: CopilotDetail): Promise<void> {
-  return withCopilotDefinitionsLock(() =>
-    myCopilots.update((copilots) => {
-      const existingIndex = copilots.findIndex((copilot) => copilot.id === target.id)
-      if (existingIndex === -1) {
-        return [{ ...target, createdAt: Date.now(), updatedAt: Date.now() }, ...copilots]
-      }
-      return copilots.map((copilot, index) =>
-        index === existingIndex ? { ...copilot, ...target, updatedAt: Date.now() } : copilot
-      )
+/** A change to the characters made on this device by the user or an import, never by sync. */
+export type CharacterChangeListener = (removed?: { id: string; name: string }) => void
+
+const characterChangeListeners = new Set<CharacterChangeListener>()
+
+export function subscribeCharacterChanges(listener: CharacterChangeListener): () => void {
+  characterChangeListeners.add(listener)
+  return () => characterChangeListeners.delete(listener)
+}
+
+export function notifyCharacterChange(removed?: { id: string; name: string }): void {
+  for (const listener of characterChangeListeners) listener(removed)
+}
+
+/** For character sync. Call both inside the definitions lock. */
+export const readStoredCopilots = (): Promise<unknown> => storage.getItemRaw<unknown>(MY_COPILOTS_STORAGE_KEY)
+
+export async function writeSyncedCopilots(copilots: CopilotDetail[]): Promise<void> {
+  await storage.setItemNow(nonSessionStorageKey(MY_COPILOTS_STORAGE_KEY), copilots)
+  myCopilots.publish(copilots)
+}
+
+/** For a backup import: no sync runs between forgetting the versions and `write` replacing the list. */
+export function replaceMyCopilotsForImport(imported: unknown, write: () => Promise<void>): Promise<void> {
+  return withCopilotDefinitionsLock(async ({ reload }) => {
+    await resetCopilotSyncForImport(storage, {
+      current: await readStoredCopilots(),
+      imported,
+      now: Date.now(),
+      newId: uuid,
     })
-  )
+    await write()
+    // The list in memory is the old one until it is read again; an edit must not start from it.
+    await reload().catch(() => undefined)
+  })
+}
+
+/** A missed mark only brings the character back at the next sync, so it must not fail the user's action. */
+async function markDeleted(copilotId: string, deleted: boolean): Promise<void> {
+  try {
+    await setDeletedMark(storage, copilotId, deleted)
+  } catch (error) {
+    console.warn('Could not update the deletion mark of a character', error instanceof Error ? error.name : 'error')
+  }
+}
+
+/** With a guard, rejects with `CharacterChangedBySyncError` instead of writing over what sync wrote. */
+export function addOrUpdateMyCopilot(target: CopilotDetail, guard?: CharacterSaveGuard): Promise<void> {
+  return withCopilotDefinitionsLock(async () => {
+    if (guard?.changedBySync()) throw new CharacterChangedBySyncError()
+    let added = false
+    let changed = false
+    await myCopilots
+      .update((copilots) => {
+        const existingIndex = copilots.findIndex((copilot) => copilot.id === target.id)
+        if (existingIndex === -1) {
+          added = changed = true
+          return [{ ...target, createdAt: Date.now(), updatedAt: Date.now() }, ...copilots]
+        }
+        return copilots.map((copilot, index) => {
+          if (index !== existingIndex) return copilot
+          const next = { ...copilot, ...target, updatedAt: Date.now() }
+          changed = !sameDefinition(copilot, next)
+          return next
+        })
+      })
+      .catch(async (error: unknown) => {
+        // The list in memory holds what was not saved; reading storage again drops it.
+        await myCopilots.reload().catch(() => undefined)
+        throw error
+      })
+    if (added) await markDeleted(target.id, false)
+    if (changed) notifyCharacterChange()
+  })
+}
+
+/** For adding a store character: one that is already here, such as from sync, is left as it is. */
+export function addMyCopilotIfMissing(target: CopilotDetail): Promise<void> {
+  return withCopilotDefinitionsLock(async () => {
+    let added = false
+    await myCopilots.update((copilots) => {
+      added = !copilots.some((copilot) => copilot.id === target.id)
+      return added ? [{ ...target, createdAt: Date.now(), updatedAt: Date.now() }, ...copilots] : copilots
+    })
+    if (!added) return
+    await markDeleted(target.id, false)
+    notifyCharacterChange()
+  })
+}
+
+/** Pins or unpins the entry as it is now, not as a screen last showed it. A star is not a change for sync. */
+export function setMyCopilotStarred(id: string, starred: boolean): Promise<void> {
+  return withCopilotDefinitionsLock(async () => {
+    if (!(await myCopilots.read()).some((copilot) => copilot.id === id)) return
+    await myCopilots.update((copilots) =>
+      copilots.map((copilot) => (copilot.id === id ? { ...copilot, starred } : copilot))
+    )
+  })
 }
 
 export function removeMyCopilot(id: string): Promise<void> {
   return withCopilotDefinitionsLock(async () => {
     const previous = await myCopilots.read()
+    const removed = previous.find((copilot) => copilot.id === id)
     await rendererMemoryService.retireCopilot(
       id,
       () => myCopilots.update((copilots) => copilots.filter((copilot) => copilot.id !== id)),
@@ -195,5 +295,9 @@ export function removeMyCopilot(id: string): Promise<void> {
         await myCopilots.reload()
       }
     )
+    if (!removed) return
+    // Only now that the list is saved.
+    await markDeleted(id, true)
+    notifyCharacterChange({ id, name: removed.name })
   })
 }

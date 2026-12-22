@@ -5,15 +5,13 @@ import type { Settings } from '@shared/types'
 import localforage from 'localforage'
 import i18n from '@/i18n'
 import { getLogger } from '@/lib/utils'
-import { getRouter, getRouteSessionId } from '@/navigation'
+import { getRouteSessionId } from '@/navigation'
 import { sessionStartupRecovery } from '@/packages/session-startup-recovery'
 import { initMainProcessTokenUsage } from '@/packages/token-usage'
 import platform from '@/platform'
 import { initSessionPresentationBindings } from '@/session-bootstrap'
-import { initGoogleAnalyticsTracking } from '@/setup/ga_init'
+import { initGlobalErrorLog } from '@/setup/global_error_log'
 import { initJkTracking } from '@/setup/jk_analytics_init'
-import { initPlausibleTracking } from '@/setup/plausible_init'
-import { initSentry } from '@/setup/sentry_init'
 import { initSessionAttachmentRagMaintenance } from '@/setup/session_attachment_rag_maintenance'
 import { type SessionMigrationTrickleHandle, startSessionMigrationTrickle } from '@/setup/session-migration-trickle'
 import { initLastUsedModelStore } from '@/stores/lastUsedModelStore'
@@ -25,7 +23,10 @@ import { initRecentDirectoriesStore } from '@/stores/recentDirectoriesStore'
 import { isSessionGenerating } from '@/stores/sessionActivityStore'
 import { initSettingsStore } from '@/stores/settingsStore'
 import { initUpdateListeners } from '@/stores/updateStore'
+import { startLanSync } from '@/sync/lan-sync'
+import { repairSyncJournalAtStartup } from '@/sync/repair-sync-journal'
 import { reportError } from '@/utils/sentry'
+import { TELEMETRY_AVAILABLE } from '@/variables'
 import { applyAutomationSeedIfPresent } from './automation-seed'
 import type { RendererApplication } from './createRendererApplication'
 import { sessionRepository } from './renderer-application'
@@ -45,6 +46,7 @@ function isSessionWorkInFlight(): boolean {
 
 /** Runs the pre-render migration and telemetry phase in its historical order. */
 export async function initializeRenderer(): Promise<void> {
+  initGlobalErrorLog()
   log.info('initializeApp')
   const apiOriginStore = localforage.createInstance({ name: 'chatboxcache' })
   startChatboxAPIOriginProbing({
@@ -66,13 +68,9 @@ export async function initializeRenderer(): Promise<void> {
     migrationError = error
   }
 
-  // Migrate persisted consent before any settings-backed telemetry initializes.
-  await initSentry()
-  void initGoogleAnalyticsTracking()
-  void initPlausibleTracking((onResolved) => {
-    getRouter().subscribe('onResolved', ({ hrefChanged }) => onResolved(hrefChanged))
-  })
-  void initJkTracking()
+  if (TELEMETRY_AVAILABLE) {
+    void initJkTracking()
+  }
   initMainProcessTokenUsage()
 
   if (migrationError !== undefined) {
@@ -135,6 +133,10 @@ export async function bootstrapRenderer(application: RendererApplication): Promi
     initSessionAttachmentRagMaintenance({ sessionMigrationDone: sessionMigrationTrickle.done })
   }
   initSessionPresentationBindings()
+  // After the bindings, so a repaired deletion gets the same cleanup as a user deletion.
+  await repairSyncJournalAtStartup()
+  // Not awaited: the app does not wait for the network.
+  void startLanSync()
 
   return settings
 }

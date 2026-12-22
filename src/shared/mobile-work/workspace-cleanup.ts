@@ -21,6 +21,8 @@ export function registerWorkspaceCleanup(
     ) {
       const target = typeof workspace === 'function' ? await workspace() : workspace
       if (event.type === 'session-deleted') {
+        // A chat deleted by sync can be recovered, and its recovery copy refers to these files.
+        if (event.bySync) return
         const results = await Promise.allSettled(event.ids.map((id) => target.remove(id)))
         const failures = results.filter((result) => result.status === 'rejected')
         if (failures.length)

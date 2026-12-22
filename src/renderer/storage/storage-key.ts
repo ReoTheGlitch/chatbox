@@ -11,4 +11,10 @@ export enum StorageKey {
   PictureSessionSettings = 'picture-session-settings',
   SessionFolders = 'session-folders',
   AuthInfo = 'authInfo',
+  // Character sync of this device. Never exported in backups or written by an import.
+  CopilotSync = 'copilot-sync',
+  CopilotSyncRecovery = 'copilot-sync-recovery',
+  CopilotSyncRecoveryDamaged = 'copilot-sync-recovery-damaged',
+  // Folder sync of this device. Never exported in backups or written by an import.
+  FolderSync = 'folder-sync',
 }

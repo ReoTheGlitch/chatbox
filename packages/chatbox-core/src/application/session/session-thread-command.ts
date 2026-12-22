@@ -1,8 +1,9 @@
 import { SessionWriteConflictError } from '../../ports/session-repository'
 import type { CurrentThreadIdentity, SessionThreadOperation } from '../../ports/session-structure-command'
-import type { Message, SessionHeader } from '../../types'
-import type { ThreadRow } from '../../session/session-tree/types'
 import { UNTITLED_SESSION_NAME } from '../../session/auto-title'
+import type { ThreadRow } from '../../session/session-tree/types'
+import { disableScenes } from '../../story/memory'
+import type { Message, SessionHeader } from '../../types'
 import { getMessageText } from '../../utils/message'
 import { retainedSystem } from './session-message-structure'
 import {
@@ -143,8 +144,17 @@ export async function planThreadStructure(
         compactionPoints: [],
         sessionPromptContextSnapshot: undefined,
       })
+      // The chat is empty now, as after a clear.
+      const story = plan.record.settings?.story
       if (plan.record.settings)
-        plan.record = { ...plan.record, settings: { ...plan.record.settings, sessionPromptContextSnapshot: undefined } }
+        plan.record = {
+          ...plan.record,
+          settings: {
+            ...plan.record.settings,
+            sessionPromptContextSnapshot: undefined,
+            ...(story && { story: disableScenes(story) }),
+          },
+        }
       plan.result.navigation = { type: 'thread-switch', threadId: active.threadId }
     }
   } else {

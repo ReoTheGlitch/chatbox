@@ -1,7 +1,6 @@
-/**
- * 跨平台 Sentry 适配器接口
- * 允许在不同环境中使用统一的错误上报 API
- */
+import { formatErrorForLog } from './sentry_policy'
+
+/** Error reporting as shared code sees it. Implementations only write to the local app log. */
 export interface SentryAdapter {
   captureException(error: unknown): void
   withScope(callback: (scope: SentryScope) => void): void
@@ -10,4 +9,32 @@ export interface SentryAdapter {
 export interface SentryScope {
   setTag(key: string, value: string): void
   setExtra(key: string, value: unknown): void
+}
+
+export function createLoggingSentryAdapter(write: (line: string) => void): SentryAdapter {
+  let tags: Record<string, unknown> = {}
+  let extras: Record<string, unknown> = {}
+  return {
+    captureException(error) {
+      write(formatErrorForLog(error, tags, extras))
+    },
+    withScope(callback) {
+      const outer = { tags, extras }
+      tags = { ...tags }
+      extras = { ...extras }
+      try {
+        callback({
+          setTag(key, value) {
+            tags[key] = value
+          },
+          setExtra(key, value) {
+            extras[key] = value
+          },
+        })
+      } finally {
+        tags = outer.tags
+        extras = outer.extras
+      }
+    },
+  }
 }

@@ -58,6 +58,7 @@ import {
   type SessionResourceLibraryView,
 } from '../../session/resource-library'
 import type { MessageRow, SessionRecordV2, SessionRowRecord, ThreadRow } from '../../session/session-tree/types'
+import { remapSceneIds } from '../../story/memory'
 import { type Message, type SessionHeader, SessionHeaderSchema } from '../../types/session'
 import { abortError, throwIfAborted } from '../../utils/abort'
 import { applySessionMessageDerivedPatch, type SessionMessageDerivedPatch } from './message-derived-data'
@@ -89,7 +90,7 @@ import {
   type StructurePlan,
 } from './session-structure-plan'
 import { currentThreadIdentity, planThreadStructure } from './session-thread-command'
-import { copyThreadMetadata, stageSessionCopy } from './session-thread-copy'
+import { copiedMessageId, copyThreadMetadata, stageSessionCopy } from './session-thread-copy'
 import { SessionTokenEntryCache } from './session-token-entry-cache'
 
 export interface RowBackedSessionRepositoryOptions {
@@ -751,6 +752,14 @@ export class RowBackedSessionRepository implements SessionRowRepositoryPort {
       name: request.scope.type === 'thread' ? state.thread.name || sourceRecord.name : sourceRecord.name,
       settings,
     }
+    // Messages get new ids in a copy; scene summaries must go on pointing at them.
+    const story = record.settings?.story
+    if (story) {
+      record.settings = {
+        ...record.settings,
+        story: remapSceneIds(story, (id) => copiedMessageId(record.id, id)),
+      }
+    }
     const mapThreadId = (id: string) =>
       id === sourceThreadId ? record.id : uuidv5(`${record.id}\u0000thread\u0000${id}`, uuidv5.URL)
     const mapThread = (row: ThreadRow): ThreadRow => {
@@ -1052,6 +1061,13 @@ export class RowBackedSessionRepository implements SessionRowRepositoryPort {
       await this.rows.deleteRows(sessionId, revision)
       await projectDeletion?.()
     })
+  }
+
+  /** For a chat sync deleted. The caller holds the chat's write lock. */
+  async discardSessionRecord(sessionId: string): Promise<void> {
+    await this.records.removeRecord(sessionId)
+    this.verifiedResourceLibraries.delete(sessionId)
+    this.publishedSessions.delete(sessionId)
   }
 
   async getAllSessionIds(): Promise<string[]> {

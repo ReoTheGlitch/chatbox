@@ -1,6 +1,7 @@
 import { getProviderDefinition, isBuiltinProviderId } from '@shared/providers'
 import { ModelProviderEnum } from '@shared/types'
 
+// Value normalizers only: this fork sends nothing to Plausible. Kept for upstream call sites.
 export type PlausibleOptions = {
   props?: Record<string, unknown>
   u?: string

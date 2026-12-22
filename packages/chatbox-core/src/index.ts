@@ -1,9 +1,14 @@
 /** Public, host-neutral API for Chatbox application and generation logic. */
 
 export type { ChatStreamOptions, ModelInterface, ModelStreamPart } from '@shared/models/types'
-export { SessionHeaderSchema } from '@shared/types'
 export { getChatboxAPIOrigin } from '@shared/request/chatbox-api-origin'
 export { type ApiOriginsStorage, isChatboxAPI, startChatboxAPIOriginProbing } from '@shared/request/chatboxai_pool'
+export {
+  DEEPSEEK_OCR_MAX_FILE_SIZE,
+  getDeepSeekParserErrorCode,
+  isDeepSeekOcrFile,
+  recognizeDocumentWithDeepSeek,
+} from '@shared/services/deepseek-ocr'
 export {
   licenseActivationSettings,
   licenseDeactivationSettings,
@@ -30,12 +35,6 @@ export {
   type NativeDocumentParserRequestOptions,
   parseNativeChatboxAIDocument,
 } from '@shared/services/native-document-parser'
-export {
-  DEEPSEEK_OCR_MAX_FILE_SIZE,
-  getDeepSeekParserErrorCode,
-  isDeepSeekOcrFile,
-  recognizeDocumentWithDeepSeek,
-} from '@shared/services/deepseek-ocr'
 export {
   activateNativeLicense,
   deactivateNativeLicense,
@@ -79,6 +78,7 @@ export type {
   Settings,
   Updater,
 } from '@shared/types'
+export { SessionHeaderSchema } from '@shared/types'
 export type {
   AccountLicenseStatus,
   AccountLicenseStatusKind,
@@ -138,10 +138,10 @@ export {
   type CompactionSessionPort,
   type CompactionSummaryPort,
   compactionFailureError,
+  createSummaryModel,
   describeCompactionFailure,
   findLastCompactionBoundaryMessage,
   type GenerationCompactionRequest,
-  createSummaryModel,
   generateCompactionSummaryWithModel,
   getRequestOverheadBeyond,
   isAutoCompactionEnabled,
@@ -156,13 +156,13 @@ export {
   CopilotService,
   type CopilotServiceOptions,
   type CopilotSnapshot,
-  type CopilotUsageAction,
   FeaturedCopilotClient,
   type FeaturedCopilotClientOptions,
   type FeaturedCopilotFilters,
   type FeaturedCopilotPage,
   type ImageSource,
   MY_COPILOTS_STORAGE_KEY,
+  readCharacterProfile,
   searchCopilots,
 } from './application/copilots'
 export * from './application/memory'
@@ -297,9 +297,9 @@ export {
   type GenerationModelFactoryPort,
   type GenerationOperationType,
   type GenerationOptions,
-  type GenerationRequestTiming,
   type GenerationPreparationPort,
   type GenerationPreparationRequest,
+  type GenerationRequestTiming,
   type GenerationRuntimePhase,
   type GenerationRuntimeState,
   GenerationRuntimeStore,
@@ -390,9 +390,9 @@ export {
   type ModelFactoryPort,
   type PlatformCapabilitiesPort,
   type PlatformCapability,
-  type SessionDataRepositoryPort,
   type SessionCommand,
   type SessionCommandDelta,
+  type SessionDataRepositoryPort,
   type SessionFolderStorePort,
   type SessionMetaRepositoryPort,
   SessionRepositoryError,
@@ -435,7 +435,7 @@ export {
   countCancellableGeneratingAssistantMessages,
   isCancellableGeneratingAssistantMessage,
 } from './session/generation-state'
-export { type ForkIdentityPort } from './session/message-forks'
+export type { ForkIdentityPort } from './session/message-forks'
 export {
   hasContentForAutoTitle,
   hasSuccessfulUserAssistantTurn,

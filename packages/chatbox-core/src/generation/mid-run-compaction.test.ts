@@ -104,6 +104,21 @@ describe('mid-run compaction helpers', () => {
     ])
   })
 
+  it('keeps the story lore of a dropped user turn, once', () => {
+    const lore = { type: 'text' as const, text: '<story_background>\nBlue lantern.\n</story_background>\n\n' }
+    const rules = { type: 'text' as const, text: '\n\n<story_instructions>\nStay brief.\n</story_instructions>' }
+    const messages: ModelMessage[] = [
+      { role: 'user', content: [lore, { type: 'text', text: 'task' }, rules] },
+      assistantCall('t1'),
+      toolResult('t1', 100),
+    ]
+    const summary = { type: 'text', text: buildCompactionHandoff('Done.', 'resume').text }
+    const dropped = rewriteModelMessagesWithSummary(messages, 'Done.', 1)
+    expect(dropped[0]).toEqual({ role: 'user', content: [summary, lore, rules] })
+    const kept = JSON.stringify(rewriteModelMessagesWithSummary(messages, 'Done.', 0))
+    expect(kept.match(/Blue lantern/g)).toHaveLength(1)
+  })
+
   it('splits generating content parts at the first kept tool call', () => {
     const parts: MessageContentParts = [
       { type: 'text', text: 'working' },

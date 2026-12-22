@@ -7,8 +7,7 @@
  * - 可导出会话结果到文件
  */
 
-import { InMemorySessionRowStore } from '@chatbox/core/testing'
-import type { AnalyticsEventParams } from '@shared/analytics'
+import { InMemorySessionRowStore, InMemorySessionSyncStore } from '@chatbox/core/testing'
 import * as defaults from '@shared/defaults'
 import type { Config, Language, Settings, ShortcutSetting } from '@shared/types'
 import { v4 as uuidv4 } from 'uuid'
@@ -128,6 +127,7 @@ export default class TestPlatform implements Platform {
   private storage = new InMemoryStorage()
   private _sessionMetaStorage: SessionMetaStorage | null = null
   private _sessionRowStore: InMemorySessionRowStore | null = null
+  private _sessionSyncStore: InMemorySessionSyncStore | null = null
   private _imageGenerationStorage: ImageGenerationStorage | null = null
   private blobs = new Map<string, string>()
   private configs: Config | null = null
@@ -265,16 +265,6 @@ export default class TestPlatform implements Platform {
     return this.settings
   }
 
-  // ============ 追踪 ============
-
-  public initTracking(): void {
-    // no-op in test
-  }
-
-  public trackingEvent(name: string, params: AnalyticsEventParams): void {
-    // no-op in test
-  }
-
   // ============ 通知 ============
 
   public async shouldShowAboutDialogWhenStartUp(): Promise<boolean> {
@@ -354,6 +344,11 @@ export default class TestPlatform implements Platform {
     return this._sessionRowStore
   }
 
+  public getSessionSyncStore(): InMemorySessionSyncStore {
+    this._sessionSyncStore ??= new InMemorySessionSyncStore(this.getSessionRowStore())
+    return this._sessionSyncStore
+  }
+
   public async minimize(): Promise<void> {
     // no-op
   }
@@ -422,6 +417,7 @@ export default class TestPlatform implements Platform {
     this._sessionMetaStorage = null
     this._sessionRowStore?.clear()
     this._sessionRowStore = null
+    this._sessionSyncStore = null
     this._imageGenerationStorage = null
   }
 

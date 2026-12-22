@@ -4,6 +4,7 @@ import type { ByteSink, ClosableByteSource } from '@chatbox/core/io'
 import { readFileBytes } from '@chatbox/core/io'
 import { bytesToBase64 } from '@shared/utils/base64'
 import platform from '@/platform'
+import { reportBlobChange } from '@/storage/blob-write-tracker'
 
 const CHUNK = 64 * 1024
 const STRING_LIMIT = 64 * 1024 * 1024
@@ -134,7 +135,8 @@ export function createRendererBackupResources(workspace: BackupWorkspace): Backu
     },
     async publish(jobId, key) {
       if (ipc) {
-        await ipc.invoke('backup-resource:publish', jobId, key)
+        // Written by the main process, past platform.setStoreBlob.
+        await reportBlobChange(key, 'write', () => ipc.invoke('backup-resource:publish', jobId, key))
         return
       }
       await platform.setStoreBlob(key, await readStored(await workspace.openFile(`resource:${key}`)))

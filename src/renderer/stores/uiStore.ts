@@ -196,6 +196,8 @@ export const uiStore = createStore(
         floatingChatPlacement: DEFAULT_BUILT_IN_BROWSER_FLOATING_PLACEMENT as BuiltInBrowserFloatingPlacement,
         // Last auto-wrap choice on a code block; code blocks the user has not toggled follow it.
         codeBlockWrap: false,
+        // The name `{{user}}` stands for in character chats. Personal, so kept on this device only.
+        storyUserName: '',
       },
       (set, get) => ({
         addToast: (content: string, duration?: number | null, action?: Toast['action']) => {
@@ -211,6 +213,10 @@ export const uiStore = createStore(
             ...state,
             toasts: state.toasts.filter((toast) => toast.id !== id),
           }))
+        },
+
+        setStoryUserName: (storyUserName: string) => {
+          set({ storyUserName })
         },
 
         setQuote: (quote: string) => {
@@ -570,6 +576,7 @@ export const uiStore = createStore(
         lowQuotaReminderDismissedPeriod: state.lowQuotaReminderDismissedPeriod,
         sessionPanelWidth: state.sessionPanelWidth,
         codeBlockWrap: state.codeBlockWrap,
+        storyUserName: state.storyUserName,
       }),
       storage: safeStorage,
     }

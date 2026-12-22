@@ -1,7 +1,6 @@
-import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
-import type { SessionRowStorePort } from '@chatbox/core/ports'
-import type { AnalyticsEventParams } from '@shared/analytics'
+import type { SessionRowStorePort, SessionSyncStorePort } from '@chatbox/core/ports'
 import type { ElectronIPC } from '@shared/electron-types'
+import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
 import type {
   SandboxExecLanguage,
   SandboxExecResult,
@@ -48,7 +47,7 @@ export default class DesktopPlatform implements Platform {
   private _sessionAttachmentRagController?: DesktopSessionAttachmentRagController
   private _imageGenerationStorage: ImageGenerationStorage | null = null
   private _sessionMetaStorage: SessionMetaStorage | null = null
-  private _sessionRowStore: SessionRowStorePort | null = null
+  private _sessionRowStore: IndexedDBSessionRowStore | null = null
 
   public ipc: ElectronIPC
   constructor(ipc: ElectronIPC) {
@@ -227,22 +226,6 @@ export default class DesktopPlatform implements Platform {
     return this.ipc.invoke('listStoreBlobKeys')
   }
 
-  public initTracking(): void {
-    // Desktop events are sent through the main-process Measurement Protocol bridge.
-  }
-  public async trackingEvent(name: string, params: AnalyticsEventParams): Promise<void> {
-    const chatboxPlatform = await this.getPlatform()
-    const dataJson = JSON.stringify({
-      name,
-      params: {
-        ...params,
-        chatbox_platform_type: 'desktop',
-        chatbox_platform: chatboxPlatform,
-      },
-    })
-    await this.ipc.invoke('analysticTrackingEvent', dataJson)
-  }
-
   public async shouldShowAboutDialogWhenStartUp(): Promise<boolean> {
     return cache('ipc:shouldShowAboutDialogWhenStartUp', () => this.ipc.invoke('shouldShowAboutDialogWhenStartUp'), {
       ttl: 30 * 1000,
@@ -394,6 +377,14 @@ export default class DesktopPlatform implements Platform {
   }
 
   public getSessionRowStore(): SessionRowStorePort {
+    return this.rowStore()
+  }
+
+  public getSessionSyncStore(): SessionSyncStorePort {
+    return this.rowStore().sync
+  }
+
+  private rowStore(): IndexedDBSessionRowStore {
     if (!this._sessionRowStore) {
       this._sessionRowStore = new IndexedDBSessionRowStore()
     }

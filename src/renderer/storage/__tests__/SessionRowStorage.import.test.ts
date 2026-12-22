@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto'
-import { prepareSessionRowsFixture } from '@chatbox/core/ports/testing/session-row-fixtures'
-import type { MessageRow } from '@chatbox/core/session/session-tree'
 import type {
   SessionRowImportIssue,
   SessionRowImportIssueHandler,
   SessionRowImportWriter,
   SessionRowSnapshot,
 } from '@chatbox/core/ports'
+import { prepareSessionRowsFixture } from '@chatbox/core/ports/testing/session-row-fixtures'
+import type { MessageRow } from '@chatbox/core/session/session-tree'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { IndexedDBSessionRowStore } from '../SessionRowStorage'
@@ -16,6 +16,7 @@ import {
   SESSION_ROW_MESSAGE_STORE,
   SESSION_ROW_THREAD_STORE,
 } from '../session-row-idb-records'
+
 const opened: IndexedDBSessionRowStore[] = []
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory()
@@ -520,8 +521,9 @@ it('keeps candidate state in memory and reads only the revision and message bodi
   expect(put).not.toHaveBeenCalled()
 
   await writer.publish()
-  expect(get.mock.calls).toEqual([[[source.record.id, REVISION_HEAD_THREAD_ID]]])
-  expect(get.mock.contexts[0]).toMatchObject({ name: SESSION_ROW_THREAD_STORE })
+  // The revision head, then the sync record the import has to reset; no row is read back one by one.
+  expect(get.mock.calls).toEqual([[[source.record.id, REVISION_HEAD_THREAD_ID]], [[source.record.id]]])
+  expect(get.mock.contexts).toMatchObject([{ name: SESSION_ROW_THREAD_STORE }, { name: 'syncRecords' }])
   expect(getAll).toHaveBeenCalledOnce()
   expect(getAll.mock.contexts[0]).toMatchObject({ name: ROW_TRANSFER_STAGE })
   expect(getAll.mock.calls[0][0]).toMatchObject({ lower: [writer.candidateId, 'message'] })

@@ -13,6 +13,7 @@ import { getSessionLockStateNow } from '@/stores/session/action-guard'
 import { saveAndResendMessage } from '@/stores/session/generation'
 import { modifyMessage } from '@/stores/session/messages'
 import * as toastActions from '@/stores/toastActions'
+import { useOpenEditor, useSyncCheck } from '@/sync/open-editors'
 import { prepareTranscriptBranchCreation } from '@/utils/prepare-transcript-branch-creation'
 import { notifySessionLockBlocked } from '@/utils/session-lock-copy'
 
@@ -78,6 +79,10 @@ const MessageEditModal = ({
 }) => {
   const { t } = useTranslation()
   const isSmallScreen = useIsSmallScreen()
+  useOpenEditor(sessionId, opened)
+  // Taken on the first render, like the content below.
+  const changedBySync = useSyncCheck(sessionId)
+  const [syncBlocked, setSyncBlocked] = useState(false)
 
   // Store initial content for dirty checking
   const [initialMsg] = useState<Message>(() => ({
@@ -199,12 +204,21 @@ const MessageEditModal = ({
     onClose()
   }
 
+  // Sync replaced or deleted the chat after the editor took its content: saving would overwrite
+  // that. The editor stays open with the typed text.
+  const blockedBySync = () => {
+    if (!changedBySync()) return false
+    setSyncBlocked(true)
+    return true
+  }
+
   const onSave = () =>
     submit('save', async () => {
       if (!msg) {
         return
       }
       const liveMessage = await findLiveMessage()
+      if (blockedBySync()) return
       if (liveMessage === 'missing') {
         closeForMissingMessage()
         return
@@ -234,6 +248,7 @@ const MessageEditModal = ({
       // standard notice.)
       const liveMessage = await findLiveMessage()
       const locks = liveMessage === 'missing' ? null : await getSessionLockStateNow(sessionId)
+      if (blockedBySync()) return
       if (liveMessage === 'missing' || !locks) {
         closeForMissingMessage()
         return
@@ -250,6 +265,7 @@ const MessageEditModal = ({
         setSubmitFailed(true)
         return
       }
+      if (blockedBySync()) return
       onClose()
       void saveAndResendMessage(sessionId, savedMessage)
     })
@@ -449,6 +465,11 @@ const MessageEditModal = ({
         {submitFailed && (
           <Text role="alert" className="text-chatbox-tint-error">
             {t('Failed to apply the action. Please try again.')}
+          </Text>
+        )}
+        {syncBlocked && (
+          <Text role="alert" className="text-chatbox-tint-error">
+            {t('This chat changed through sync, so your change was not saved. Copy your text, then open it again.')}
           </Text>
         )}
         <AdaptiveModal.Actions>

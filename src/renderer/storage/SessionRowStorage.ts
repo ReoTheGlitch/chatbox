@@ -1,94 +1,90 @@
-import type { SessionResourceLibraryCommit, SessionResourceLibraryRead } from '@chatbox/core/session/resource-library'
-import {
-  SESSION_RESOURCE_STATE_STORE,
-  SESSION_RESOURCE_STORE,
-  deleteIndexedDBResources,
-  invalidateIndexedDBResources,
-  markIndexedDBResourcesVerified,
-  readIndexedDBResources,
-  registerIndexedDBResources,
-} from './session-row-idb-resources'
-import { MESSAGE_TREE } from './session-row-idb-tree'
-import { prefetchTreeLinks, treeLinksCache } from './session-row-idb-links'
-import { stageIndexedDBImportRows, disposeIndexedDBImportRows } from './session-row-idb-import'
-import type { SessionBranchPreviewRequest } from '@chatbox/core/ports'
-import { readIndexedDBTokenCache, acceptIndexedDBTokenCache } from './session-row-idb-token-cache'
-import type { SessionTokenCacheRequest, SessionTokenCacheResult } from '@chatbox/core/ports'
-import { applyIndexedDBLocalMutation } from './session-row-idb-local-mutation'
-import {
-  readIndexedDBMetadata,
-  readIndexedDBBranchPreview,
-  readIndexedDBContextPath,
-  readIndexedDBContextWindow,
-  readIndexedDBRelations,
-  readIndexedDBThreadState,
-  readIndexedDBThreadSummaries,
-} from './session-row-idb-relations'
+import { assertSessionReadRevision, validateSessionMessagesRequest } from '@chatbox/core/persistence'
 import type {
+  SessionBranchMessagesRequest,
+  SessionBranchPreviewRequest,
   SessionContextPathRequest,
   SessionContextWindowRequest,
   SessionMessageMetadataRequest,
-  SessionBranchMessagesRequest,
-  SessionRowMutationResult,
   SessionMessageRelationsRequest,
-  SessionThreadStateRequest,
+  SessionRowIterationRequest,
+  SessionRowMutationResult,
   SessionThreadPageRequest,
-} from '@chatbox/core/ports'
-import {
-  readIndexedDBCommit,
-  readIndexedDBThread,
-  readIndexedDBTranscript,
-  readIndexedDBBranch,
-  requestValue,
-} from './session-row-idb-transcript'
-import type {
-  SessionThreadRequest,
   SessionThreadRead,
-  SessionTranscriptRequest,
+  SessionThreadRequest,
+  SessionThreadStateRequest,
+  SessionTokenCacheRequest,
+  SessionTokenCacheResult,
   SessionTranscriptPage,
+  SessionTranscriptRequest,
 } from '@chatbox/core/ports'
-import { iterateIndexedDBRows, stageIndexedDBRows } from './session-row-idb-transfer'
-import type { SessionRowIterationRequest } from '@chatbox/core/ports'
-import {
-  readStoredMessage,
-  putStoredMessages,
-  deleteStoredMessage,
-  type StoredMessageRow,
-} from './session-row-idb-messages'
-import {
-  SESSION_ROW_DB_NAME,
-  SESSION_ROW_THREAD_STORE,
-  SESSION_ROW_MESSAGE_STORE,
-  SESSION_ROW_TOKEN_CACHE_STORE,
-  SESSION_INDEX,
-  STATUS_INDEX,
-  ROW_STORES,
-  REVISION_HEAD_THREAD_ID,
-  type RevisionHeadRow,
-  isRevisionHeadRow,
-  storedRevision,
-  revisionHead,
-  revisionTombstone,
-  readStoredCommit,
-} from './session-row-idb-records'
-import { assertSessionReadRevision, validateSessionMessagesRequest } from '@chatbox/core/persistence'
 import {
   type GeneratingMessageRef,
   type SessionMessagesRequest,
   type SessionMessagesSnapshot,
-  SessionRowConflictError,
   type SessionRowCommit,
+  SessionRowConflictError,
   type SessionRowSnapshot,
   SessionRowStoreError,
   type SessionRowStoreOperation,
   type SessionRowStorePort,
   type SessionRows,
   type SessionRowsDiff,
+  SessionSyncStoreError,
+  type SessionSyncStoreOperation,
 } from '@chatbox/core/ports'
+import type { SessionResourceLibraryCommit, SessionResourceLibraryRead } from '@chatbox/core/session/resource-library'
 import type { MessageRow, MessageRowStatus, SessionRecordV2, ThreadRow } from '@chatbox/core/session/session-tree'
+import { clearSessionRows, removeIndexedDBSessionRows } from './session-row-idb-delete'
+import { disposeIndexedDBImportRows, stageIndexedDBImportRows } from './session-row-idb-import'
+import { prefetchTreeLinks, treeLinksCache } from './session-row-idb-links'
+import { applyIndexedDBLocalMutation } from './session-row-idb-local-mutation'
+import { putStoredMessages, readStoredMessage, type StoredMessageRow } from './session-row-idb-messages'
+import {
+  isRevisionHeadRow,
+  REVISION_HEAD_THREAD_ID,
+  type RevisionHeadRow,
+  ROW_STORES,
+  revisionHead,
+  SESSION_INDEX,
+  SESSION_ROW_DB_NAME,
+  SESSION_ROW_MESSAGE_STORE,
+  SESSION_ROW_THREAD_STORE,
+  SESSION_ROW_TOKEN_CACHE_STORE,
+  STATUS_INDEX,
+  storedRevision,
+} from './session-row-idb-records'
+import {
+  readIndexedDBBranchPreview,
+  readIndexedDBContextPath,
+  readIndexedDBContextWindow,
+  readIndexedDBMetadata,
+  readIndexedDBRelations,
+  readIndexedDBThreadState,
+  readIndexedDBThreadSummaries,
+} from './session-row-idb-relations'
+import {
+  invalidateIndexedDBResources,
+  markIndexedDBResourcesVerified,
+  readIndexedDBResources,
+  registerIndexedDBResources,
+  SESSION_RESOURCE_STATE_STORE,
+  SESSION_RESOURCE_STORE,
+} from './session-row-idb-resources'
 import { openSessionRowDatabase } from './session-row-idb-schema'
+import { readIndexedDBSnapshot } from './session-row-idb-snapshot'
+import { IndexedDBSessionSyncStore } from './session-row-idb-sync'
+import { acceptIndexedDBTokenCache, readIndexedDBTokenCache } from './session-row-idb-token-cache'
+import {
+  readIndexedDBBranch,
+  readIndexedDBCommit,
+  readIndexedDBThread,
+  readIndexedDBTranscript,
+  requestValue,
+} from './session-row-idb-transcript'
+import { iterateIndexedDBRows, stageIndexedDBRows, transaction } from './session-row-idb-transfer'
+import { MESSAGE_TREE } from './session-row-idb-tree'
 
-export { SESSION_ROW_DB_NAME, SESSION_ROW_THREAD_STORE, SESSION_ROW_MESSAGE_STORE } from './session-row-idb-records'
+export { SESSION_ROW_DB_NAME, SESSION_ROW_MESSAGE_STORE, SESSION_ROW_THREAD_STORE } from './session-row-idb-records'
 
 function assertCommit(sessionId: string, rows: SessionRows, commit: SessionRowCommit): void {
   if (!Number.isSafeInteger(commit.revision) || commit.revision <= 0) {
@@ -151,21 +147,6 @@ function statusKeyRange(status: MessageRowStatus): IDBKeyRange {
   return IDBKeyRange.bound([status], [status, []])
 }
 
-function clearSessionRows(store: IDBObjectStore, sessionId: string, onDone: () => void): void {
-  const request = store.index(SESSION_INDEX).openKeyCursor(IDBKeyRange.only(sessionId))
-  request.onsuccess = () => {
-    const cursor = request.result
-    if (!cursor) {
-      onDone()
-      return
-    }
-    if (store.name === SESSION_ROW_MESSAGE_STORE)
-      deleteStoredMessage(store.transaction, sessionId, (cursor.primaryKey as string[])[1])
-    else store.delete(cursor.primaryKey)
-    cursor.continue()
-  }
-}
-
 /**
  * Desktop/web `SessionRowStorePort`, backed by its own `chatbox-messages`
  * database so message rows never share a transaction with the session record.
@@ -177,6 +158,18 @@ export class IndexedDBSessionRowStore implements SessionRowStorePort {
   private db: IDBDatabase | null = null
   private initPromise: Promise<void> | null = null
   private openGeneration = 0
+  /** LAN sync over the same database: `SessionSyncStorePort`. */
+  readonly sync = new IndexedDBSessionSyncStore((operation, sessionId) => this.openedDatabase(operation, sessionId))
+
+  private async openedDatabase(operation: SessionSyncStoreOperation, sessionId?: string): Promise<IDBDatabase> {
+    try {
+      await this.initialize()
+      if (!this.db) throw new Error('session row database is not open')
+      return this.db
+    } catch (error) {
+      throw new SessionSyncStoreError(operation, error, sessionId)
+    }
+  }
 
   close(): void {
     this.openGeneration += 1
@@ -353,44 +346,12 @@ export class IndexedDBSessionRowStore implements SessionRowStorePort {
 
   async readSnapshot(sessionId: string): Promise<SessionRowSnapshot | null> {
     const db = await this.ensureDatabase('read-rows', sessionId)
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(ROW_STORES, 'readonly')
-      const threadRequest = tx.objectStore(SESSION_ROW_THREAD_STORE).index(SESSION_INDEX).getAll(sessionId)
-      const messageRequest = tx.objectStore(SESSION_ROW_MESSAGE_STORE).index(SESSION_INDEX).getAll(sessionId)
-      const messages: MessageRow[] = []
-      messageRequest.onsuccess = () => {
-        for (const [index, row] of (messageRequest.result as StoredMessageRow[]).entries())
-          readStoredMessage(
-            tx,
-            row,
-            (message) => {
-              messages[index] = message
-            },
-            (error) => {
-              reject(error)
-              tx.abort()
-            }
-          )
-      }
-
-      tx.oncomplete = () => {
-        const storedThreads = threadRequest.result as Array<ThreadRow | RevisionHeadRow>
-        const head = storedThreads.find(isRevisionHeadRow)
-        const persisted = storedThreads.filter((row): row is ThreadRow => !isRevisionHeadRow(row))
-        if (persisted.length === 0 && messages.length === 0) {
-          resolve(null)
-          return
-        }
-        try {
-          const commit = readStoredCommit(sessionId, persisted, head)
-          resolve({ rows: { sessionId, threads: persisted, messages }, ...commit })
-        } catch (error) {
-          reject(new SessionRowStoreError('read-rows', error, sessionId))
-        }
-      }
-      tx.onerror = () => reject(new SessionRowStoreError('read-rows', tx.error, sessionId))
-      tx.onabort = () => reject(new SessionRowStoreError('read-rows', tx.error, sessionId))
-    })
+    try {
+      return await transaction(db, 'readonly', (tx) => readIndexedDBSnapshot(tx, sessionId))
+    } catch (error) {
+      if (error instanceof DOMException) throw new SessionRowStoreError('read-rows', error, sessionId)
+      throw error
+    }
   }
 
   async readTokenCache(request: SessionTokenCacheRequest) {
@@ -624,18 +585,6 @@ export class IndexedDBSessionRowStore implements SessionRowStorePort {
     assertSessionId('delete-rows', sessionId)
     await this.runWrite('delete-rows', sessionId, ROW_STORES, (tx, fail) => {
       const threadStore = tx.objectStore(SESSION_ROW_THREAD_STORE)
-      const remove = (revision: number | null) => {
-        tx.objectStore(MESSAGE_TREE).delete(IDBKeyRange.bound([sessionId], [sessionId, []]))
-        tx.objectStore(SESSION_ROW_TOKEN_CACHE_STORE).delete(IDBKeyRange.bound([sessionId], [sessionId, []]))
-        // The library belongs to the session and is removed with it.
-        deleteIndexedDBResources(tx, sessionId)
-        clearSessionRows(threadStore, sessionId, () => {
-          if (revision !== null) {
-            threadStore.put(revisionTombstone(sessionId, revision + 1))
-          }
-          clearSessionRows(tx.objectStore(SESSION_ROW_MESSAGE_STORE), sessionId, () => {})
-        })
-      }
       const revisionRequest = threadStore.get([sessionId, REVISION_HEAD_THREAD_ID])
       revisionRequest.onerror = () => fail(revisionRequest.error)
       revisionRequest.onsuccess = () => {
@@ -648,7 +597,7 @@ export class IndexedDBSessionRowStore implements SessionRowStorePort {
           fail(new Error('session row revision is exhausted'))
           return
         }
-        remove(actualRevision)
+        removeIndexedDBSessionRows(tx, sessionId, actualRevision)
       }
     })
   }

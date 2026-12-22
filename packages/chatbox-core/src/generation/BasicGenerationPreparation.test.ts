@@ -4,7 +4,11 @@ import { type Message, ModelProviderEnum, type Session } from '@shared/types'
 import { jsonSchema, type ModelMessage, tool } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import { createDefaultSettings } from '../domain/settings'
-import { BasicGenerationPreparation, type BasicGenerationToolPreparation } from './BasicGenerationPreparation'
+import {
+  BasicGenerationPreparation,
+  type BasicGenerationPreparationOptions,
+  type BasicGenerationToolPreparation,
+} from './BasicGenerationPreparation'
 import type { GenerationPreparationRequest } from './GenerationService'
 
 type TestContext = { host: 'native' }
@@ -79,6 +83,44 @@ function createRequest(model = createModel()): GenerationPreparationRequest<Test
 }
 
 describe('BasicGenerationPreparation', () => {
+  it('adds story lore to the request but not to the prompt messages', async () => {
+    const request = createRequest()
+    request.settings = {
+      ...request.settings,
+      story: {
+        characterName: 'Vessa',
+        lorebook: {
+          entries: [{ id: 'e', keys: ['inputs'], content: 'The lantern is blue.', enabled: true, order: 0 }],
+        },
+      },
+    }
+
+    const prepared = await new BasicGenerationPreparation<TestContext>().prepare(request)
+
+    expect(JSON.stringify(prepared.coreMessages)).toContain('The lantern is blue.')
+    expect(JSON.stringify(prepared.promptMessages)).not.toContain('The lantern is blue.')
+  })
+
+  it('asks the host for story memory only in a story chat', async () => {
+    const resolveStory = vi.fn<NonNullable<BasicGenerationPreparationOptions<TestContext>['resolveStory']>>(
+      async (_id, story) => ({
+        story,
+        state: { place: 'the north gate', present: [], relationships: [], openThreads: [] },
+      })
+    )
+    const preparation = new BasicGenerationPreparation<TestContext>({ resolveStory })
+    const plain = await new BasicGenerationPreparation<TestContext>().prepare(createRequest())
+
+    expect((await preparation.prepare(createRequest())).coreMessages).toEqual(plain.coreMessages)
+    expect(resolveStory).not.toHaveBeenCalled()
+
+    const request = createRequest()
+    request.settings = { ...request.settings, story: { characterName: 'Vessa', trackState: true } }
+    const prepared = await preparation.prepare(request)
+    expect(JSON.stringify(prepared.coreMessages)).toContain('the north gate')
+    expect(resolveStory.mock.calls[0][3]).toBe(request.messages[request.targetMessageIndex]?.id)
+  })
+
   it('uses shared context building and model conversion for persisted native attachments', async () => {
     const request = createRequest()
     const preparation = new BasicGenerationPreparation<TestContext>()

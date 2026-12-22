@@ -21,6 +21,7 @@ import {
   validateThreadRow,
 } from './session-row-sql-encoding'
 import { sqlTextSlices } from './session-row-sql-text'
+import { syncImportStatements } from './session-row-sync-sql'
 import { stageSqlRow, transferColumns } from './session-row-transfer-sql'
 
 type Phase = 'collecting' | 'ready' | 'published' | 'failed' | 'disposed'
@@ -463,6 +464,8 @@ export async function createSqlImportWriter(
             sql: 'INSERT INTO session_row_heads(session_id,revision,mutation_id) VALUES (?,1,?) ON CONFLICT(session_id) DO UPDATE SET revision=session_row_heads.revision+1,mutation_id=excluded.mutation_id',
             params: [sessionId, id],
           },
+          // Sync forgets the chat's ancestry and keeps the rows that are about to be replaced.
+          ...syncImportStatements(sessionId),
           ...(['threads', 'messages'] as const).flatMap((table) => [
             { sql: `DELETE FROM session_${table} WHERE session_id=?`, params: [sessionId] },
             {

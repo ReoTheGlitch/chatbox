@@ -3,6 +3,7 @@ import type { CopilotDetail } from '@shared/types'
 import { t } from 'i18next'
 import type { useMyCopilots } from '@/hooks/useCopilots'
 import { listCopilotMemories } from '@/stores/agentPersonaStore'
+import type { CharacterSaveGuard } from '@/sync/open-editors'
 
 type MyCopilotsStore = ReturnType<typeof useMyCopilots>
 
@@ -21,19 +22,20 @@ export function openCopilotEditor(copilot: CopilotDetail | null, store: MyCopilo
   void NiceModal.show('copilot-settings', {
     copilot,
     mode: copilot ? 'edit' : 'create',
-    onSave: (saved: CopilotDetail) => store.addOrUpdate(saved),
+    onSave: (saved: CopilotDetail, guard?: CharacterSaveGuard) => store.addOrUpdate(saved, guard),
   })
 }
 
 /** The fields a featured copilot keeps once it is added to My Copilots. */
 export function addFeaturedCopilot(copilot: CopilotDetail, store: MyCopilotsStore) {
-  store.addOrUpdate({
+  store.addIfMissing({
     id: copilot.id,
     name: copilot.name,
     prompt: copilot.prompt,
     avatar: copilot.avatar,
     backgroundImage: copilot.backgroundImage,
     description: copilot.description,
+    character: copilot.character,
   })
 }
 

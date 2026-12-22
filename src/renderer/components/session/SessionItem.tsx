@@ -27,9 +27,12 @@ import { switchCurrentSession } from '@/stores/session/crud'
 import { useSessionActivity } from '@/stores/sessionActivityStore'
 import * as toastActions from '@/stores/toastActions'
 import { useUIStore } from '@/stores/uiStore'
+import { isConflictCopy } from '@/sync/copies'
+import { openEditors, useOpenEditor } from '@/sync/open-editors'
 import ActionMenu, { type ActionMenuItemProps } from '../ActionMenu'
 import { AssistantAvatar } from '../common/Avatar'
 import { ScalableIcon } from '../common/ScalableIcon'
+import { CopyLabel } from '../sync/CopyLabel'
 import { useSidebarContextMenu } from './useSidebarContextMenu'
 
 const ARCHIVED_SESSION_CLEANUP_THRESHOLD = 600
@@ -100,6 +103,9 @@ function SessionItem(props: Props) {
   const [actionTooltipDismissed, setActionTooltipDismissed] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState('')
+  useOpenEditor(session.id, renaming)
+  // What the rename field started from.
+  const renameSnapshot = useRef({ name: '', version: 0 })
   const {
     menuOpened,
     menuPortalTarget,
@@ -133,12 +139,22 @@ function SessionItem(props: Props) {
       return
     }
     setDraftName(session.name)
+    renameSnapshot.current = { name: session.name, version: openEditors.syncVersion(session.id) }
     setRenaming(true)
   }
 
   const finishRenaming = () => {
     const name = draftName.trim()
+    const changedBySync = openEditors.changedBySync(session.id, renameSnapshot.current.version)
+    if (changedBySync && name && name !== session.name && name !== renameSnapshot.current.name.trim()) {
+      // The field stays open with the typed name; Escape discards it.
+      toastActions.add(
+        t('This chat changed through sync, so your change was not saved. Copy your text, then open it again.')
+      )
+      return
+    }
     setRenaming(false)
+    if (changedBySync) return
     if (!name || name === session.name) {
       return
     }
@@ -333,6 +349,8 @@ function SessionItem(props: Props) {
           {session.name}
         </Text>
       )}
+
+      {!renaming && isConflictCopy(session.id) && <CopyLabel />}
 
       {activity !== 'idle' && !renaming && (
         <Box

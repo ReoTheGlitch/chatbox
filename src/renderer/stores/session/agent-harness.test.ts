@@ -309,6 +309,43 @@ describe('prepareAgentGenerationHarness', () => {
     }
   })
 
+  test('sends the story state only in a chat that tracks it', async () => {
+    const messages: Message[] = [
+      { id: 'q', role: 'user', contentParts: [{ type: 'text', text: 'Go on.' }] },
+      {
+        id: 'a',
+        role: 'assistant',
+        contentParts: [{ type: 'text', text: 'We walk.' }],
+        storyState: { place: 'the north gate', present: [], relationships: [], openThreads: [] },
+      },
+      { id: 'q2', role: 'user', contentParts: [{ type: 'text', text: 'And then?' }] },
+    ]
+    const send = async (story?: SessionSettings['story']) => {
+      const prepared = await prepareAgentGenerationHarness({
+        session: { id: 'session-1', name: 'Session', type: 'chat' },
+        settings: { provider: ModelProviderEnum.ChatboxAI, modelId: 'test-model', story } as SessionSettings,
+        globalSettings: {} as Settings,
+        configs: { uuid: 'config-1' } as Config,
+        messages,
+        targetMsgIx: messages.length,
+        model: createMockModel(),
+        dependencies: createModelDependencies(),
+        webBrowsing: false,
+        agentModeValue: 'off',
+        agentModeLocked: false,
+        agentModeSupported: true,
+        signal: new AbortController().signal,
+        sandboxProviderFactory: () => sandboxProviderMock as unknown as SandboxProvider,
+        isPro: () => true,
+      })
+      return JSON.stringify(prepared.coreMessages)
+    }
+
+    expect(await send({ characterName: 'Vell', trackState: true })).toContain('the north gate')
+    expect(await send({ characterName: 'Vell' })).not.toContain('the north gate')
+    expect(await send()).not.toContain('the north gate')
+  })
+
   test('seeds and exposes the session library alongside the path facts', async () => {
     const buildTools = vi.spyOn(toolsBuilder, 'buildToolsForSession')
     const pathSeed = { id: 'path-file', name: 'path.csv', storageKey: 'parsed-path' }
@@ -2250,4 +2287,90 @@ describe('injectDefaultMetadata setting', () => {
       }
     }
   )
+})
+
+describe('story chats', () => {
+  const entry = { enabled: true, order: 0 }
+  const story = {
+    characterName: 'Vessa',
+    finalInstructions: 'Stay brief.',
+    lorebook: {
+      entries: [
+        { ...entry, id: 'c', keys: [], constant: true, content: 'The city is called Orlo.' },
+        { ...entry, id: 't', keys: ['lantern'], content: 'The lantern is blue.' },
+      ],
+    },
+  }
+  const messages = (): Message[] => [
+    { id: 's', role: 'system', contentParts: [{ type: 'text', text: 'You are Vessa.' }] },
+    { id: 'g', role: 'assistant', contentParts: [{ type: 'text', text: 'Welcome.' }] },
+    { id: 'u', role: 'user', contentParts: [{ type: 'text', text: 'What is that lantern?' }] },
+  ]
+
+  async function prepare(settings: Partial<SessionSettings>, agentMode: 'on' | 'off' = 'off') {
+    const input = messages()
+    const buildTools = vi.spyOn(toolsBuilder, 'buildToolsForSession')
+    const prepared = await prepareAgentGenerationHarness({
+      session: { id: 'session-1', name: 'Session', type: 'chat' },
+      settings: { provider: ModelProviderEnum.ChatboxAI, modelId: 'test-model', ...settings } as SessionSettings,
+      globalSettings: { injectDefaultMetadata: false } as Settings,
+      configs: { uuid: 'config-1' } as Config,
+      messages: input,
+      targetMsgIx: input.length,
+      model: createMockModel(),
+      dependencies: createModelDependencies(),
+      webBrowsing: false,
+      agentModeValue: agentMode,
+      agentModeLocked: true,
+      agentModeSupported: true,
+      signal: new AbortController().signal,
+      sandboxProviderFactory: () => sandboxProviderMock as unknown as SandboxProvider,
+      isPro: () => true,
+    })
+    const toolMessages = buildTools.mock.calls.at(-1)?.[1].messages
+    buildTools.mockRestore()
+    expect(input).toEqual(messages())
+    const request = prepared.coreMessages.map((message) => ({
+      role: message.role,
+      text: JSON.stringify(message.content),
+    }))
+    return { prepared, request, toolMessages }
+  }
+
+  test('adds lore and instructions to a Chat Mode request only', async () => {
+    const { prepared, request, toolMessages } = await prepare({ story })
+    const [system, start, greeting, latest] = request
+    expect(start.text).toContain('[Start of the story]')
+    expect(system.text).toContain('The city is called Orlo.')
+    expect(system.text).not.toContain('The lantern is blue.')
+    expect([start.role, greeting.role, latest.role]).toEqual(['user', 'assistant', 'user'])
+    expect(latest.text).toMatch(/lantern is blue.*What is that lantern\?.*Stay brief\./)
+    expect(JSON.stringify([prepared.promptMsgs, toolMessages])).not.toMatch(/Orlo|lantern is blue|Stay brief/)
+  })
+
+  test('keeps constant lore with the triggered lore in Work Mode', async () => {
+    const { request, toolMessages } = await prepare({ story }, 'on')
+    expect(request[0].role).toBe('system')
+    expect(request[0].text).not.toContain('Orlo')
+    expect(request.at(-1)?.text).toMatch(/Orlo.*lantern is blue/)
+    expect(JSON.stringify(toolMessages)).not.toContain('Orlo')
+  })
+
+  test('leaves a request without a story as it was', async () => {
+    const { prepared } = await prepare({})
+    expect(prepared.coreMessages.slice(1)).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: 'Earlier messages of this conversation are not included. The conversation continues below.',
+          },
+        ],
+      },
+      { role: 'assistant', content: [{ type: 'text', text: 'Welcome.' }] },
+      { role: 'user', content: [{ type: 'text', text: 'What is that lantern?' }] },
+    ])
+    expect(prepared.coreMessages[0].content).toBe(`You are Vessa.\n\n${prepared.systemPrompt?.trimEnd()}`)
+  })
 })

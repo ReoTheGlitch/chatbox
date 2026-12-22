@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { MantineProvider } from '@mantine/core'
-import { type SessionHeader } from '@shared/types'
+import type { SessionHeader } from '@shared/types'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { type ReactNode, useState } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -68,6 +68,7 @@ vi.mock('@/app/renderer-application', () => ({
 }))
 
 import { add as addToast } from '@/stores/toastActions'
+import { openEditors } from '@/sync/open-editors'
 import { ContextLimitSettingRow } from '../settings/ParamControl'
 import { SessionSettingsContent } from './SessionSettingsContent'
 import type { SessionEdit } from './session-edit'
@@ -310,4 +311,40 @@ test('global context count accepts custom counts and zero, restores invalid draf
   expect(input).toHaveProperty('value', '50')
   fireEvent.click(screen.getByRole('radio', { name: 'No Limit' }))
   expect(input).toHaveProperty('value', '')
+})
+
+describe('SessionSettingsContent and sync', () => {
+  const renderSaved = () => {
+    const onEdit = vi.fn()
+    const view = render(
+      <MantineProvider>
+        <SessionSettingsContent session={makeSession({})} mode="chat" onEdit={onEdit} />
+      </MantineProvider>
+    )
+    return { onEdit, view, name: screen.getByTestId<HTMLInputElement>('session-settings-name') }
+  }
+
+  test('is an open editor of a saved chat while shown', () => {
+    const { view } = renderSaved()
+    expect(openEditors.isEditing('session-1')).toBe(true)
+    view.unmount()
+    expect(openEditors.isEditing('session-1')).toBe(false)
+  })
+
+  test('keeps typed text and saves nothing when sync changed the chat', () => {
+    const { onEdit, name } = renderSaved()
+    fireEvent.change(name, { target: { value: 'Typed name' } })
+    openEditors.beginSyncWrite('session-1')()
+    fireEvent.blur(name)
+    expect(name.value).toBe('Typed name')
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(addToast).toHaveBeenCalledWith(expect.stringContaining('changed through sync'))
+  })
+
+  test('saves no other setting either', () => {
+    const { onEdit } = renderSaved()
+    openEditors.beginSyncWrite('session-1')()
+    fireEvent.click(screen.getByTestId('session-settings-pause-on-tool-call-limit'))
+    expect(onEdit).not.toHaveBeenCalled()
+  })
 })

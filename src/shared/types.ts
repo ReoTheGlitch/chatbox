@@ -1,3 +1,4 @@
+import type { CharacterProfile } from '@chatbox/core/story'
 import { v4 as uuidv4 } from 'uuid'
 import {
   type CompactionPoint,
@@ -91,6 +92,8 @@ export interface CopilotDetail {
   /** If this copilot is copied from a remote copilot, sourceId stores the original copilot's id */
   sourceId?: string
   starred?: boolean
+  /** Set when the copilot was made from a character card. Placeholders are kept. */
+  character?: CharacterProfile
 }
 
 export interface Toast {

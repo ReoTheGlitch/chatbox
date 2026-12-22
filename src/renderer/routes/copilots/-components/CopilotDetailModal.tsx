@@ -16,10 +16,12 @@ import { Gallery, Item as GalleryItem } from 'react-photoswipe-gallery'
 import { AdaptiveModal } from '@/components/common/AdaptiveModal'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
 import { ImageInStorage } from '@/components/Image'
+import { CopyLabel } from '@/components/sync/CopyLabel'
 import { useFetchBlob } from '@/hooks/useBlob'
 import { useCopied } from '@/hooks/useCopied'
 import { useMyCopilots } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
+import { isConflictCopy } from '@/sync/copies'
 import CopilotAvatar from './CopilotAvatar'
 import { addFeaturedCopilot, confirmRemoveFeaturedCopilot, openCopilotEditor } from './copilotActions'
 
@@ -256,6 +258,11 @@ export function CopilotDetailModal({ opened, onClose, type, copilot, onUse }: Co
             <Text fz={18} fw={600} lh={1.3} lineClamp={2}>
               {name}
             </Text>
+            {type === 'local' && isConflictCopy(copilot.id) && (
+              <div className="flex">
+                <CopyLabel kind="character" />
+              </div>
+            )}
             {subtitle && (
               <Text fz={12} c="chatbox-tertiary">
                 {subtitle}

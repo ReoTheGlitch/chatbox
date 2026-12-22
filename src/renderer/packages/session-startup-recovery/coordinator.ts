@@ -117,12 +117,6 @@ export class SessionStartupRecoveryCoordinator {
     return this.diagnostics.get(sessionId)
   }
 
-  setReportId(sessionId: string, diagnostic: SessionStartupDiagnostic, reportId: string) {
-    if (this.diagnostics.get(sessionId) !== diagnostic) return
-    this.diagnostics.set(sessionId, { ...diagnostic, reportId })
-    this.publish()
-  }
-
   fail(sessionId: string, error?: unknown, phase: SessionStartupDiagnostic['phase'] = 'read') {
     if (!isRecoverableSessionId(sessionId)) return
     this.abandon(sessionId)

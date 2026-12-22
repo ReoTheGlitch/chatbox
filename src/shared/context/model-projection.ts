@@ -108,6 +108,17 @@ export function projectContextMessagesForModel(
 }
 
 /**
+ * A story chat opens with its greeting, so nothing was left out before it. A greeting is the
+ * assistant message no model wrote.
+ */
+export function dropHistoryStartBeforeGreeting(messages: Message[]): Message[] {
+  const index = messages.findIndex((message) => message.id === CONTEXT_HISTORY_START_MESSAGE_ID)
+  const next = messages[index + 1]
+  if (index < 0 || next?.role !== 'assistant' || next.aiProvider || next.model) return messages
+  return messages.filter((_, at) => at !== index)
+}
+
+/**
  * The wording {@link projectContextMessagesForModel} adds to the same
  * selection, for estimators that count the selected messages themselves.
  * Only row facts are read, so a token plan can supply them without bodies.

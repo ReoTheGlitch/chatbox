@@ -7,6 +7,7 @@ import {
 } from '@/native/background-stream'
 import { createNativeResponse } from '@/native/stream-http'
 import { ApiError } from '../../shared/models/errors'
+import { bytesToBase64 } from '../../shared/utils/base64'
 
 export function handleMobileRequest(
   url: string,
@@ -60,11 +61,14 @@ async function handleDefaultMobileRequest(
     return response
   }
 
+  // The native bridge serialises arguments as JSON, so bytes (multipart audio uploads) travel as base64.
+  const isBytes = body instanceof Uint8Array
   const response = await CapacitorHttp.request({
     url,
     method,
     headers: headerObj,
-    data: body,
+    data: isBytes ? bytesToBase64(body) : body,
+    ...(isBytes ? { dataType: 'file' as const } : {}),
     responseType: 'text',
   })
 

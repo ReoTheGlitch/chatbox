@@ -232,6 +232,19 @@ export function resolveKeptModelMessageStartIndex(messages: ModelMessage[], keep
   return -1
 }
 
+// applyStoryToMessages adds these to the request only, so no summary ever holds them.
+const STORY_PART = /^\s*<story_(background|instructions)>\n/
+
+/** The lore and story instructions of the user turn a rewrite drops. */
+function droppedStoryParts(dropped: ModelMessage[]) {
+  for (const message of dropped.toReversed()) {
+    if (message.role !== 'user' || !Array.isArray(message.content)) continue
+    const parts = message.content.filter((part) => part.type === 'text' && STORY_PART.test(part.text))
+    if (parts.length) return parts
+  }
+  return []
+}
+
 export function rewriteModelMessagesWithSummary(
   messages: ModelMessage[],
   summary: string,
@@ -241,16 +254,24 @@ export function rewriteModelMessagesWithSummary(
   const leadingSystem = messages.slice(0, keepStartIndex).filter((message) => message.role === 'system')
   const [next, ...rest] = messages.slice(keepStartIndex)
   const { text } = buildCompactionHandoff(summary, getCompactionHandoffMode(next?.role), language)
+  const story = droppedStoryParts(messages.slice(0, keepStartIndex))
+  const lead = [{ type: 'text' as const, text }, ...story]
   if (next?.role === 'user') {
     // One user turn: the summary leads the user message that follows it.
     const merged: ModelMessage = {
       ...next,
       content:
-        typeof next.content === 'string' ? `${text}\n\n${next.content}` : [{ type: 'text', text }, ...next.content],
+        typeof next.content === 'string' && !story.length
+          ? `${text}\n\n${next.content}`
+          : [
+              ...lead,
+              ...(typeof next.content === 'string' ? [{ type: 'text' as const, text: next.content }] : next.content),
+            ],
     }
     return [...leadingSystem, merged, ...rest]
   }
-  return [...leadingSystem, { role: 'user', content: text }, ...(next ? [next, ...rest] : [])]
+  const content = story.length ? lead : text
+  return [...leadingSystem, { role: 'user', content }, ...(next ? [next, ...rest] : [])]
 }
 
 /**

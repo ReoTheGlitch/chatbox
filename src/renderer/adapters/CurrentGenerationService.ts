@@ -50,6 +50,7 @@ import {
 } from '@/stores/session/messages'
 import { getSessionSettings } from '@/stores/session/session-settings'
 import { registerSteeringConsumer } from '@/stores/session/steering'
+import { updateStoryStateAfterReply } from '@/stores/session/story-memory'
 import { buildToolsForSession } from '@/stores/session/tools-builder'
 import {
   getSessionWebBrowsing,
@@ -373,6 +374,7 @@ const dependencies: GenerationServiceDependencies<ModelDependencies> = {
     afterMessageGenerated: (sessionId, message) => {
       appleAppStore.tickAfterMessageGenerated()
       markSessionReplyCompleted(sessionId, message)
+      updateStoryStateAfterReply(sessionId, message)
     },
     afterMessageFailed: (sessionId, message) => markSessionReplyFailed(sessionId, message),
     now: Date.now,

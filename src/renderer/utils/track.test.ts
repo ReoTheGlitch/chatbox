@@ -1,43 +1,21 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-const { getSettingsState } = vi.hoisted(() => ({
-  getSettingsState: vi.fn(),
-}))
+vi.mock('@/platform', () => ({ default: {} }))
 
-vi.mock('@/stores/settingsStore', () => ({
-  settingsStore: {
-    getState: getSettingsState,
-  },
-}))
-
+import { trackingEvent } from '@/packages/event'
 import { trackEvent } from './track'
 
-describe('trackEvent', () => {
-  const plausible = vi.fn()
+describe('usage tracking', () => {
+  it('sends nothing, even to a tracker left on the page', () => {
+    const plausible = vi.fn()
+    const gtag = vi.fn()
+    vi.stubGlobal('window', { location: { href: 'https://example.invalid/' }, plausible, gtag })
 
-  beforeEach(() => {
-    plausible.mockReset()
-    getSettingsState.mockReturnValue({ allowReportingAndTracking: true })
-    vi.stubGlobal('window', {
-      location: { href: 'https://app.chatboxai.app/#/session/private-session-id' },
-      plausible,
-    })
-  })
-
-  it('does not include a session ID in the event URL', () => {
     trackEvent('generate', { provider: 'openai' })
-
-    expect(plausible).toHaveBeenCalledWith('generate', {
-      props: { provider: 'openai' },
-      u: 'https://app.chatboxai.app/#/session/:sessionId',
-    })
-  })
-
-  it('does not track when reporting is disabled', () => {
-    getSettingsState.mockReturnValue({ allowReportingAndTracking: false })
-
-    trackEvent('generate')
+    trackingEvent('generate')
 
     expect(plausible).not.toHaveBeenCalled()
+    expect(gtag).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

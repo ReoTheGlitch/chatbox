@@ -92,3 +92,18 @@ describe('mobile request native streaming', () => {
     expect(createNativeResponse).not.toHaveBeenCalled()
   })
 })
+
+describe('mobile request native uploads', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('sends byte bodies as base64 file data', async () => {
+    vi.mocked(CapacitorHttp.request).mockResolvedValue({ status: 200, data: '{}', headers: {}, url: '' })
+    await handleMobileRequest(
+      'http://model-server.example/v1/audio/transcriptions',
+      'POST',
+      new Headers({ 'Content-Type': 'multipart/form-data; boundary=x' }),
+      new Uint8Array([0, 255, 16])
+    )
+    expect(CapacitorHttp.request).toHaveBeenCalledWith(expect.objectContaining({ data: 'AP8Q', dataType: 'file' }))
+  })
+})

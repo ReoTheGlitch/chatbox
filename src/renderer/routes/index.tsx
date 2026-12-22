@@ -1,3 +1,5 @@
+import { readCharacterProfile } from '@chatbox/core/application/copilots'
+import { applyMacros, createSessionStory } from '@chatbox/core/story'
 import { selectIsSignedIn } from '@chatbox/react/stores'
 import NiceModal from '@ebay/nice-modal-react'
 import { ActionIcon, Avatar, Box, Divider, Flex, ScrollArea, Space, Stack, Text } from '@mantine/core'
@@ -28,13 +30,13 @@ import InputBox, { type InputBoxPayload } from '@/components/InputBox/InputBox'
 import HomepageIcon from '@/components/icons/HomepageIcon'
 import { contentColumnContainerClassName, paddedContentColumnClassName } from '@/components/layout/contentColumn'
 import Page from '@/components/layout/Page'
+import { GreetingPreview } from '@/components/story/GreetingPreview'
 import { getForceShowNewUserScenarioCardsFlag } from '@/dev/devToolsFlags'
 import { useMyCopilots, useRemoteCopilotsByCursor } from '@/hooks/useCopilots'
 import { useHomeWelcomeCardMode } from '@/hooks/useHomeWelcomeCardMode'
 import { clearMessageDraft, messageDraftStorageKey } from '@/hooks/useMessageInput'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { getRouter } from '@/navigation'
-import * as remote from '@/packages/remote'
 import { useAuthInfoStore } from '@/stores/authInfoStore'
 import { resolveChatboxLicenseDefaultModel } from '@/stores/defaultChatModel'
 import { getHasCompletedFirstSuccessfulChat } from '@/stores/firstSuccessfulChat'
@@ -213,6 +215,21 @@ function Index() {
       (routeCopilot?.id === selectedCopilotId ? routeCopilot : undefined),
     [myCopilots, remoteCopilots, routeCopilot, selectedCopilotId]
   )
+  const character = useMemo(() => selectedCopilot && readCharacterProfile(selectedCopilot), [selectedCopilot])
+  const storyUserName = useUIStore((s) => s.storyUserName)
+  const setStoryUserName = useUIStore((s) => s.setStoryUserName)
+  const userName = storyUserName.trim() || undefined
+  const characterName = character?.nickname || selectedCopilot?.name || ''
+  const storyText = useCallback(
+    (text: string) => (character ? applyMacros(text, { char: characterName, user: userName }) : text),
+    [character, characterName, userName]
+  )
+  const [greetingChoice, setGreetingChoice] = useState({ copilotId: '', index: 0 })
+  const greetings = useMemo(() => character?.greetings.filter((text) => text.trim()) ?? [], [character])
+  const greetingIndex =
+    greetingChoice.copilotId === selectedCopilotId && greetingChoice.index < greetings.length ? greetingChoice.index : 0
+  const greeting = greetings.length ? storyText(greetings[greetingIndex]) : undefined
+
   useEffect(() => {
     if (!selectedCopilot) return
     setSession((old) => applyCopilotToNewSession(old, selectedCopilot))
@@ -250,18 +267,28 @@ function Index() {
       // continue the last explicit choice remembered from any earlier chat.
       const effectiveApprovalMode = newSessionState.commandApprovalMode ?? newSessionCommandApprovalModeDefault
       const effectiveWorkingDirectories = newSessionState.workingDirectories ?? newSessionWorkingDirectoriesDefault
+      const story =
+        character && selectedCopilot
+          ? createSessionStory({ name: selectedCopilot.name, character }, userName)
+          : undefined
+      const prompt = storyText(systemPrompt)
+      const openingMessages = [
+        ...(prompt ? [createMessage('system', prompt)] : []),
+        ...(greeting ? [createMessage('assistant', greeting)] : []),
+      ]
       const newSession = await rendererApplication.sessions.createSession(
         {
           name: options?.name ?? session.name,
           type: 'chat',
           folderId,
           ...getNewChatAssistantFields(session),
-          messages: options?.messages ?? (systemPrompt ? [createMessage('system', systemPrompt)] : []),
+          messages: options?.messages ?? openingMessages,
           copilotId: session.copilotId,
           threadName: options?.threadName ?? session.threadName ?? '',
           settings: {
             ...session.settings,
             ...options?.settingsPatch,
+            ...(story ? { story } : {}),
             // Bake the exact mode shown while the chat was "new" into the created session, so
             // remembered defaults and transient selections follow the same resolution path.
             agentMode: getSessionAgentModeEntry('new', undefined, sessionAgentModeMap),
@@ -286,12 +313,6 @@ function Index() {
         undefined,
         { copilotName: selectedCopilot?.name }
       )
-
-      if (session.copilotId) {
-        void remote
-          .recordCopilotUsage({ id: session.copilotId, action: 'create_session' })
-          .catch((error) => console.warn('[recordCopilotUsage] failed', error))
-      }
 
       // Transfer knowledge base / Work Mode settings from newSessionState to the actual
       // session, then clear it so nothing bleeds into the next new chat. (workingDirectories
@@ -331,6 +352,10 @@ function Index() {
     [
       session,
       selectedCopilot,
+      character,
+      userName,
+      greeting,
+      storyText,
       systemPrompt,
       folderId,
       addSessionKnowledgeBase,
@@ -425,7 +450,20 @@ function Index() {
         <div
           className={clsx('min-h-0 flex-1 overflow-y-auto', welcomeCardMode !== 'none' ? 'pb-36 sm:pb-32' : 'pb-md')}
         >
-          {showNewUserScenarios ? (
+          {character ? (
+            <Stack justify="flex-end" className={clsx('min-h-full', paddedContentColumnClassName(widthFull))}>
+              <GreetingPreview
+                characterName={characterName}
+                avatar={selectedCopilot?.avatar}
+                greeting={greeting}
+                index={greetingIndex}
+                count={greetings.length}
+                onIndexChange={(index) => setGreetingChoice({ copilotId: selectedCopilotId ?? '', index })}
+                userName={storyUserName}
+                onUserNameChange={setStoryUserName}
+              />
+            </Stack>
+          ) : showNewUserScenarios ? (
             <Stack justify="center" className="min-h-full" py="xl">
               <NewUserScenarioGrid scenarios={newUserScenarios} onSelect={handleScenarioSelect} />
             </Stack>
@@ -469,8 +507,8 @@ function Index() {
                   </ActionIcon>
                 </Flex>
 
-                <Text c="chatbox-secondary" className="line-clamp-5">
-                  {systemPrompt}
+                <Text c="chatbox-secondary" className={character ? 'line-clamp-2' : 'line-clamp-5'}>
+                  {storyText(systemPrompt)}
                 </Text>
               </Stack>
             </Box>

@@ -50,9 +50,8 @@ import { KNOWN_LOCAL_PARSER_ERROR_CODES } from '../shared/file-parse-errors'
 import { startChatboxAPIOriginProbing } from '../shared/request/chatboxai_pool'
 import { VIEW_IMAGE_MAX_READ_BYTES } from '../shared/tools/view-image'
 import { setErrorScopeTags } from '../shared/utils/sentry_policy'
-import { flushSentry, sentry } from './adapters/sentry'
+import { sentry } from './adapters/sentry'
 import { registerAgentPersonaHandlers } from './agent-persona/ipc-handlers'
-import * as analystic from './analystic-node'
 import { AppUpdater } from './app-updater'
 import * as autoLauncher from './autoLauncher'
 import { formatTooLargeFileRead, readRegularFileBytesBounded } from './bounded-file-read'
@@ -62,6 +61,7 @@ import { registerDesktopDirectRequestHandlers } from './desktop-direct-request'
 import { editTextFile, writeTextFile } from './file-mutations'
 import { parseFile } from './file-parser'
 import { isQuitForInstallRequested } from './installer-command'
+import { registerLanSync } from './lan-sync/electron'
 import Locale from './locales'
 import { mainFetch } from './main-fetch'
 import * as mcpIpc from './mcp/ipc-stdio-transport'
@@ -176,7 +176,17 @@ process.on('uncaughtException', (error) => {
     operation: 'uncaught_exception',
     priority: 'critical',
   })
-  void flushSentry(2000).finally(() => process.exit(1))
+  process.exit(1)
+})
+
+// Without a listener Node can end the process on a rejected promise.
+process.on('unhandledRejection', (reason) => {
+  reportMainProcessError(reason, {
+    domain: 'application',
+    handled: false,
+    operation: 'unhandled_rejection',
+    priority: 'critical',
+  })
 })
 
 const knowledgeBaseInitPromise =
@@ -301,6 +311,7 @@ let startupDeepLink: string | undefined
 let taskCloseProtected = false
 let taskQuitRequested = false
 let tray: Tray | null = null
+const lanSync = IS_HARMONY_BUILD ? undefined : registerLanSync(() => mainWindow)
 
 // --------- 快捷键 ---------
 
@@ -628,6 +639,7 @@ async function createWindow() {
     taskQuitRequested = false
     mainWindow = null
   })
+  lanSync?.attachWindow(mainWindow)
 
   // Send maximized state changes to renderer
   mainWindow.on('maximize', () => {
@@ -970,13 +982,6 @@ ipcMain.handle('ensureProxy', (event, json) => {
 ipcMain.handle('relaunch', () => {
   app.relaunch()
   app.quit()
-})
-
-ipcMain.handle('analysticTrackingEvent', (event, dataJson) => {
-  const data = JSON.parse(dataJson)
-  analystic.event(data.name, data.params).catch((e) => {
-    log.error('analystic_tracking_event', e)
-  })
 })
 
 ipcMain.handle('getConfig', (event) => {

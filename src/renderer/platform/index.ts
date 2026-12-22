@@ -1,5 +1,6 @@
 import { CHATBOX_BUILD_TARGET } from '@/variables'
-import { trackBlobWrite } from '../storage/blob-write-tracker'
+import { reportBlobChange, subscribeBlobChanges, trackBlobWrite } from '../storage/blob-write-tracker'
+import { createBlobHashStorage, fileIdentity } from '../sync/blob-hashes'
 import DesktopPlatform from './desktop_platform'
 import type { Platform } from './interfaces'
 import MobilePlatform from './mobile_platform'
@@ -15,7 +16,23 @@ function initPlatform(): Platform {
   const originalSetStoreBlob = platform.setStoreBlob.bind(platform)
   platform.setStoreBlob = (key: string, value: string) => {
     trackBlobWrite(key)
-    return originalSetStoreBlob(key, value)
+    return reportBlobChange(key, 'write', () => originalSetStoreBlob(key, value))
+  }
+  const originalDelStoreBlob = platform.delStoreBlob.bind(platform)
+  platform.delStoreBlob = (key: string) => reportBlobChange(key, 'delete', () => originalDelStoreBlob(key))
+  const resourceFiles = platform.resourceFiles
+  if (resourceFiles) {
+    platform.resourceFiles = {
+      ...resourceFiles,
+      async create(key) {
+        const sink = await resourceFiles.create(key)
+        return {
+          write: (bytes) => sink.write(bytes),
+          close: () => reportBlobChange(key, 'write', () => sink.close()),
+          abort: () => sink.abort(),
+        }
+      },
+    }
   }
   return platform
 }
@@ -34,4 +51,14 @@ function createPlatform(): Platform {
   }
 }
 
-export default initPlatform()
+const platform = initPlatform()
+
+/** Sync's remembered file hashes. */
+export const blobHashStorage = createBlobHashStorage(platform.type === 'desktop' ? fileIdentity : undefined)
+
+// Dropped here, so that a file overwritten while sync is not loaded is hashed again. The web has no sync.
+if (platform.type !== 'web') {
+  subscribeBlobChanges((key, change) => (change === 'write' ? blobHashStorage.remove(key) : undefined))
+}
+
+export default platform

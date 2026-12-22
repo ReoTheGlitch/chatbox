@@ -6,6 +6,14 @@ import storage, { nonSessionStorageKey, StorageKey } from '@/storage'
 // Loose so fields written by newer versions survive a load/save round trip here.
 const SessionFoldersSchema = z.array(SessionFolderSchema.loose())
 
+/** The stored list, for sync: unlike `load`, a list that cannot be read is not taken as empty. */
+export function parseStoredFolders(stored: unknown) {
+  if (stored === null || stored === undefined) return []
+  const parsed = SessionFoldersSchema.safeParse(stored)
+  if (!parsed.success) throw new Error('The saved folders cannot be read')
+  return parsed.data
+}
+
 /** Persists folder definitions in the key-value store. */
 export const rendererSessionFolderStore: SessionFolderStorePort = {
   async load() {

@@ -11,6 +11,7 @@ const {
   recentBlobKeys,
   lateTouchedBlobKeys,
   mockGetImageGenerationStorage,
+  syncData,
 } = vi.hoisted(() => {
   const blobs = new Map<string, string>()
   const sessions = new Map<string, unknown>()
@@ -22,6 +23,10 @@ const {
     metaRecords: [] as Array<{ id: string; hidden?: boolean }>,
     recentBlobKeys: [] as string[],
     lateTouchedBlobKeys: new Set<string>(),
+    syncData: {
+      recovery: new Map<string, unknown>(),
+      journal: [] as Array<{ sessionId: string; revision: number }>,
+    },
     mockGetImageGenerationStorage: vi.fn(() => ({
       initialize: async () => undefined,
       getTotal: async () => 0,
@@ -35,6 +40,11 @@ vi.mock('@/platform', () => ({
     // Keep isDesktopLike true so the module-level startup setTimeout is not scheduled.
     isDesktopLike: true,
     getImageGenerationStorage: mockGetImageGenerationStorage,
+    getSessionSyncStore: () => ({
+      listJournal: async () => syncData.journal,
+      listRecovery: async () => [...syncData.recovery.keys()].map((id) => ({ id })),
+      readRecovery: async (id: string) => syncData.recovery.get(id) ?? null,
+    }),
   },
 }))
 
@@ -47,6 +57,7 @@ vi.mock('@/storage', () => ({
       return Promise.resolve()
     }),
     getItem: vi.fn(async (key: string, initialValue: unknown) => sessionStore.get(key) ?? initialValue),
+    getItemRaw: vi.fn(async (key: string) => sessionStore.get(key) ?? null),
   },
 }))
 
@@ -118,6 +129,8 @@ describe('cleanupOrphanedBlobs', () => {
     metaRecords.length = 0
     recentBlobKeys.length = 0
     lateTouchedBlobKeys.clear()
+    syncData.recovery.clear()
+    syncData.journal.length = 0
     vi.mocked(sessionRepository.getAllSessionIds)
       .mockReset()
       .mockImplementation(async () => sessionRecordIds())
@@ -128,6 +141,40 @@ describe('cleanupOrphanedBlobs', () => {
       .mockReset()
       .mockImplementation(async () => false)
     vi.mocked(sessionRepository.iterateSessionResourceReferences).mockClear()
+  })
+
+  it('keeps the files of a sync recovery copy', async () => {
+    for (const key of ['file:kept', 'file:avatar', 'file:orphan']) blobStore.set(key, 'x')
+    syncData.recovery.set('r1', {
+      id: 'r1',
+      sessionId: 'gone',
+      session: { id: 'gone', assistantAvatarKey: 'file:avatar' },
+      rows: {
+        messages: [
+          {
+            message: {
+              id: 'm',
+              role: 'user',
+              contentParts: [],
+              files: [{ id: 'f', name: 'f.pdf', storageKey: 'file:kept' }],
+            },
+          },
+        ],
+      },
+    })
+
+    await cleanupOrphanedBlobs()
+
+    expect([...blobStore.keys()].sort()).toEqual(['file:avatar', 'file:kept'])
+  })
+
+  it('deletes nothing while sync writes are unfinished', async () => {
+    blobStore.set('file:orphan', 'x')
+    syncData.journal.push({ sessionId: 'half', revision: 1 })
+
+    await cleanupOrphanedBlobs()
+
+    expect([...blobStore.keys()]).toEqual(['file:orphan'])
   })
 
   it('protects recently written in-flight blobs from deletion', async () => {

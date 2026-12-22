@@ -58,6 +58,7 @@ vi.mock('@/stores/uiStore', () => ({
 
 import { rendererApplication } from '@/app/renderer-application'
 import { resetSessionActivityStore, sessionActivityStore } from '@/stores/sessionActivityStore'
+import { openEditors } from '@/sync/open-editors'
 import SessionItem from './SessionItem'
 
 const generationRuntimeStore = rendererApplication.generationRuntime
@@ -82,6 +83,18 @@ describe('SessionItem', () => {
     const { container } = renderItem(true, true)
     expect(container.querySelector('.mantine-Avatar-root')).toBeNull()
     expect(screen.getByTestId(TestId.sidebar.sessionTitle).textContent).toBe(session.name)
+  })
+
+  test('labels a chat sync kept as a second copy, and no other', () => {
+    renderItem()
+    expect(screen.queryByTestId(TestId.sync.copyLabel)).toBeNull()
+    render(
+      <MantineProvider>
+        <SessionItem session={{ ...session, id: 'session-1~abc' }} selected={false} />
+      </MantineProvider>
+    )
+    expect(screen.getByTestId(TestId.sync.copyLabel).textContent).toBe('From phone')
+    expect(screen.getAllByText(session.name)).toHaveLength(2)
   })
 
   test('renders the avatar for top-level conversations', () => {
@@ -493,5 +506,36 @@ describe('SessionItem', () => {
     expect(countArchivedSessionsMetaMock).not.toHaveBeenCalled()
     expect(consoleError).toHaveBeenCalledWith('Failed to archive session:', archiveError)
     consoleError.mockRestore()
+  })
+})
+
+describe('SessionItem rename and sync', () => {
+  const startRename = (value: string) => {
+    renderItem()
+    const title = screen.getByTestId(TestId.sidebar.sessionTitle)
+    fireEvent.mouseDown(title, { detail: 1 })
+    fireEvent.doubleClick(title)
+    const input = screen.getByTestId<HTMLInputElement>(TestId.sidebar.sessionTitle)
+    fireEvent.change(input, { target: { value } })
+    return input
+  }
+
+  test('is an open editor while renaming', () => {
+    const input = startRename('Typed name')
+    expect(openEditors.isEditing(session.id)).toBe(true)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(openEditors.isEditing(session.id)).toBe(false)
+  })
+
+  test('keeps the field and saves nothing when sync changed the chat', () => {
+    updateSessionHeaderMock.mockClear()
+    const input = startRename('Typed name')
+    openEditors.beginSyncWrite(session.id)()
+    fireEvent.blur(input)
+    expect(input.value).toBe('Typed name')
+    expect(screen.getByTestId(TestId.sidebar.sessionTitle)).toBe(input)
+    expect(toastAddMock).toHaveBeenCalledWith(expect.stringContaining('changed through sync'))
+    expect(updateSessionHeaderMock).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Escape' })
   })
 })

@@ -17,6 +17,7 @@ import {
   IconMessages,
   IconPalette,
   type IconProps,
+  IconRefresh,
   IconRobotFace,
   IconSparkles,
   IconStack2,
@@ -30,6 +31,7 @@ import { useProviders } from '@/hooks/useProviders'
 import useVersion from '@/hooks/useVersion'
 import platform from '@/platform'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { lanSyncPlatform } from '@/sync/support'
 import { featureFlags } from '@/utils/feature-flags'
 
 export type SettingsPageKey =
@@ -49,6 +51,7 @@ export type SettingsPageKey =
   | 'appearance'
   | 'hotkeys'
   | 'data'
+  | 'sync'
   | 'advanced'
   | 'about'
 
@@ -122,6 +125,9 @@ export function getSettingsNavGroups(): SettingsNavGroup[] {
           ? []
           : [{ key: 'hotkeys' as const, label: 'Keyboard Shortcuts', icon: IconKeyboard }]),
         { key: 'data', label: 'Data & Backup', icon: IconDatabase, testId: TestId.settings.navData },
+        ...(lanSyncPlatform()
+          ? [{ key: 'sync' as const, label: 'Phone sync', icon: IconRefresh, testId: TestId.settings.navSync }]
+          : []),
         { key: 'advanced', label: 'Advanced', icon: IconTool, testId: TestId.settings.navAdvanced },
         { key: 'about', label: 'About & Updates', icon: IconInfoCircle, testId: TestId.settings.navAbout },
       ],
@@ -205,7 +211,6 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   { page: 'data', id: 'archived-chats', label: 'Archived Chats' },
   { page: 'advanced', id: 'proxy', label: 'Network Proxy' },
   { page: 'advanced', id: 'diagnostic-logs', label: 'Diagnostic Logs' },
-  { page: 'advanced', id: 'error-reporting', label: 'Error Reporting' },
   ...(platform.type === 'desktop'
     ? ([
         { page: 'about', id: 'auto-launch', label: 'Launch at system startup' },

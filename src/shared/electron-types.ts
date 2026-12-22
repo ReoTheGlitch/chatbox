@@ -3,6 +3,7 @@ import type {
   BuiltInBrowserShortcutEvent,
   BuiltInBrowserTabs,
 } from './built-in-browser'
+import type { LanSyncHostState, LanSyncRequestEvent } from './lan-sync/types'
 
 export interface ElectronIPC {
   invoke: (channel: string, ...args: unknown[]) => Promise<any>
@@ -26,6 +27,9 @@ export interface ElectronIPC {
   onSpeechPrepareProgress: (callback: (fraction: number) => void) => () => void
   onOnDeviceEmbeddingDownloadProgress: (callback: (fraction: number) => void) => () => void
   onTokenUsageRecorded: (callback: () => void) => () => void
+  // Desktop only: a paired phone's sync message, answered with invoke('lan-sync:answer')
+  onLanSyncRequest: (callback: (request: LanSyncRequestEvent) => void) => () => void
+  onLanSyncState: (callback: (state: LanSyncHostState) => void) => () => void
 
   // Auto-updater events
   onUpdaterChecking: (callback: () => void) => () => void

@@ -100,3 +100,17 @@ describe('session browser cleanup', () => {
     unsubscribe()
   })
 })
+
+describe('unsent draft of a deleted chat', () => {
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])('bySync %s clears it %i times', async (bySync, times) => {
+    mocks.clearMessageDraft.mockClear()
+    const events = new SessionEventBus()
+    const unsubscribe = registerSessionUiEffects(events)
+    await events.publish({ type: 'session-deleted', ids: ['a'], bySync })
+    expect(mocks.clearMessageDraft).toHaveBeenCalledTimes(times)
+    unsubscribe()
+  })
+})

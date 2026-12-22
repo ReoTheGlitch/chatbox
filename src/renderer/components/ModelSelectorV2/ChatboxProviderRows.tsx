@@ -204,7 +204,6 @@ export function ChatboxProviderRows({
                   if (pageName && selectedModelId) {
                     trackUpgradeModelClick(pageName, 'list_model', selectedModelId)
                   }
-                  proTrial.reportUpgradeClick(selectedModelId)
                   platform.openLink(catalog.links?.upgrade || FALLBACK_UPGRADE_URL)
                 }}
               >

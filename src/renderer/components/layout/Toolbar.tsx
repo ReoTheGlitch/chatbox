@@ -11,6 +11,7 @@ import {
   IconHistory,
   IconId,
   IconLayoutSidebarRight,
+  IconNotes,
   IconSettings,
   IconTrash,
 } from '@tabler/icons-react'
@@ -153,6 +154,16 @@ export function SessionMenu({
       icon: IconId,
       onClick: handleCopySessionId,
     },
+    ...((session.type || 'chat') === 'chat' && resolveSessionMode(agentModeEntry.value) === 'chat'
+      ? [
+          {
+            text: t('Summarize scene'),
+            icon: IconNotes,
+            testId: TestId.story.summarize,
+            onClick: () => void NiceModal.show('scene-summary', { sessionId }),
+          },
+        ]
+      : []),
     {
       text: t('Export Chat'),
       icon: IconDeviceFloppy,

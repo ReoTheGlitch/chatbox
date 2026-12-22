@@ -1,4 +1,9 @@
-import { collectGlobalResourceReferences } from '@chatbox/core/resources'
+import {
+  collectGlobalResourceReferences,
+  collectHeaderResourceReferences,
+  collectMessageReferences,
+  type ResourceReference,
+} from '@chatbox/core/resources'
 import type { CopilotDetail } from '@shared/types'
 import { getDefaultStore } from 'jotai'
 import { getMetaStorage, sessionRepository } from '@/app/renderer-application'
@@ -205,12 +210,55 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
     if (needDeletedSet.size === 0) return 0
   }
 
+  // Recovery copies kept by sync can be restored, so their files stay.
+  const syncStore = platform.getSessionSyncStore()
+  if (syncStore) {
+    try {
+      // A chat sync has written but not listed yet is in no list; wait until the journal is replayed.
+      if ((await syncStore.listJournal()).length) {
+        console.warn('storage_clear: unfinished sync writes, aborting without deleting')
+        return 0
+      }
+      for (const { id } of await syncStore.listRecovery()) {
+        if (Date.now() > deadline) return 0
+        await yieldIfNeeded()
+        const copy = await syncStore.readRecovery(id)
+        if (!copy) continue
+        const references: ResourceReference[] = collectHeaderResourceReferences(copy.session)
+        for (const row of copy.rows.messages) collectMessageReferences(row.message, copy.sessionId, references)
+        for (const reference of references) needDeletedSet.delete(reference.storageKey)
+      }
+    } catch (error) {
+      console.error('storage_clear: failed to scan sync recovery copies', error)
+      return 0
+    }
+  }
+
   // 用户/助手头像、背景图，以及自定义 Copilot 的图标与背景不需要删除。
   // Copilot 图片的唯一持久引用在 StorageKey.MyCopilots，必须显式加载保护。
   const settings = settingsStore.getState().getSettings()
   const copilots = await storage.getItem<CopilotDetail[]>(StorageKey.MyCopilots, [])
   for (const reference of collectGlobalResourceReferences(settings, copilots)) {
     needDeletedSet.delete(reference.storageKey)
+  }
+
+  // Earlier versions of characters that sync keeps can be restored, so their pictures stay. Their contents
+  // (`copilot-recovery:`) have no cleanable prefix and are removed only when the user deletes a version.
+  try {
+    // Raw: `getItem` would write a default value over a list saved at the same moment.
+    const index = await storage.getItemRaw<unknown>(StorageKey.CopilotSyncRecovery)
+    for (const entry of Array.isArray(index) ? index : []) {
+      for (const key of (entry as { pictureKeys?: string[] } | null)?.pictureKeys ?? []) needDeletedSet.delete(key)
+    }
+    // A damaged list, in place or set aside, still spares every file it names.
+    const damaged = JSON.stringify([
+      Array.isArray(index) ? null : index,
+      await storage.getItemRaw<unknown>(StorageKey.CopilotSyncRecoveryDamaged),
+    ])
+    for (const key of needDeletedSet) if (damaged.includes(key)) needDeletedSet.delete(key)
+  } catch (error) {
+    console.error('storage_clear: failed to scan earlier versions of characters', error)
+    return 0
   }
 
   // Image Creator 的图片存储在独立的 ImageGenerationStorage 中，需要额外排除仍被记录引用的 blobs

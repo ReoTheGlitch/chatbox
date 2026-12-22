@@ -1,7 +1,6 @@
 import type { SystemSpeechStatus } from '@chatbox/core/domain/settings'
-import type { SessionRowStorePort } from '@chatbox/core/ports'
+import type { SessionRowStorePort, SessionSyncStorePort } from '@chatbox/core/ports'
 import type { LocalMemoryScanResult } from '@shared/agent-persona/memory-import'
-import type { AnalyticsEventParams } from '@shared/analytics'
 import type {
   BuiltInBrowserFloatingChatAction,
   BuiltInBrowserFloatingChatRequest,
@@ -201,11 +200,6 @@ export interface Platform extends Storage {
   delStoreBlob(key: string): Promise<void>
   listStoreBlobKeys(): Promise<string[]>
 
-  // 追踪
-
-  initTracking(): Promise<void> | void
-  trackingEvent(name: string, params: AnalyticsEventParams): Promise<void> | void
-
   // 通知
   shouldShowAboutDialogWhenStartUp(): Promise<boolean>
 
@@ -263,6 +257,9 @@ export interface Platform extends Storage {
   getSessionMetaStorage(): SessionMetaStorage
 
   getSessionRowStore(): SessionRowStorePort
+
+  /** LAN sync over the same database as `getSessionRowStore()`. */
+  getSessionSyncStore(): SessionSyncStorePort
 
   // Sandbox operations (Desktop only)
   // Single code-execution entry point for all platforms: code is fed to the sandboxed process

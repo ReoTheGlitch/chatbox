@@ -1,5 +1,6 @@
 import type { CopilotDetail, ImageSource } from '@shared/types'
 import type { KeyValueStoragePort } from '../../ports'
+import { type CharacterProfile, CharacterProfileSchema } from '../../story/types'
 
 export const MY_COPILOTS_STORAGE_KEY = 'myCopilots'
 
@@ -42,8 +43,14 @@ export function isCopilotDetail(value: unknown): value is CopilotDetail {
     (value.avatar === undefined || isImageSource(value.avatar)) &&
     (value.backgroundImage === undefined || isImageSource(value.backgroundImage)) &&
     (value.tags === undefined || (Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === 'string'))) &&
-    (value.screenshots === undefined || (Array.isArray(value.screenshots) && value.screenshots.every(isImageSource)))
+    (value.screenshots === undefined || (Array.isArray(value.screenshots) && value.screenshots.every(isImageSource))) &&
+    // Only the outline: a damaged profile must not hide the whole list. Read it with readCharacterProfile.
+    (value.character === undefined || isRecord(value.character))
   )
+}
+
+export function readCharacterProfile(copilot: CopilotDetail): CharacterProfile | undefined {
+  return CharacterProfileSchema.safeParse(copilot.character).data
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

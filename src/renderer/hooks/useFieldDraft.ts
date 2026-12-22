@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * - `unchanged`: the value equals the stored one (possibly after normalizing, such as trimming or
  *   `1.0` → `1`); the field shows the stored value when editing ends.
  * - `rejected`: not a valid value; the field shows the stored value when editing ends.
+ * - `kept`: valid but not saved; the field keeps the typed text.
  */
-export type FieldDraftResult = 'applied' | 'unchanged' | 'rejected'
+export type FieldDraftResult = 'applied' | 'unchanged' | 'rejected' | 'kept'
 
 /**
  * Draft of a settings field that applies on its own schedule rather than per keystroke. A typed
@@ -28,6 +29,7 @@ export function useFieldDraft<T>(committed: T, apply: (draft: T) => FieldDraftRe
   // The stored value when editing started, and whether an apply left the draft out of sync with it.
   const committedAtEditStart = useRef(committed)
   const resyncWhenDone = useRef(false)
+  const kept = useRef(false)
   const committedRef = useRef(committed)
   committedRef.current = committed
   const applyRef = useRef(apply)
@@ -49,12 +51,13 @@ export function useFieldDraft<T>(committed: T, apply: (draft: T) => FieldDraftRe
     pending.current = false
     const result = applyRef.current(latest.current)
     resyncWhenDone.current = result !== 'applied'
+    kept.current = result === 'kept'
     return result
   }, [])
 
   const flush = useCallback(() => {
     const result = applyPending()
-    if (!editing.current) return
+    if (!editing.current || kept.current) return
     editing.current = false
     const resync = resyncWhenDone.current
     resyncWhenDone.current = false

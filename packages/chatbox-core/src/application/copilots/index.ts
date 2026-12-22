@@ -11,11 +11,12 @@ export {
   type CopilotServiceOptions,
   type CopilotSnapshot,
   type CopilotStorageScope,
+  isCopilotDetail,
   MY_COPILOTS_STORAGE_KEY,
+  readCharacterProfile,
   searchCopilots,
 } from './CopilotService'
 export {
-  type CopilotUsageAction,
   FeaturedCopilotClient,
   type FeaturedCopilotClientOptions,
   type FeaturedCopilotFilters,

@@ -22,6 +22,7 @@ import type {
   SessionRowSnapshot,
   SessionRowStorePort,
   SessionRowsDiff,
+  SessionSyncStorePort,
   SessionTextTokenResult,
   SessionTextTokenSource,
   SessionThreadPage,
@@ -603,6 +604,11 @@ export class SQLiteSessionRowStore implements SessionRowStorePort {
   private readonly sqlite: SQLiteConnection
   private readonly store: SqlSessionRowStore
   private connectPromise: Promise<SQLiteDBConnection> | null = null
+
+  /** The LAN sync store over the same database and connection. */
+  get sync(): SessionSyncStorePort {
+    return this.store.sync
+  }
 
   constructor() {
     this.sqlite = new SQLiteConnection(CapacitorSQLite)

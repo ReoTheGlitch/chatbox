@@ -44,7 +44,7 @@ import type { MessageInsertOptions } from './message-command-types'
 import type { SessionMessageDerivedPatch } from './message-derived-data'
 import type { SessionCommandWriteOptions, SessionCommandWriteResult } from './SessionWriteCoordinator'
 import { SessionNotFoundError, type SessionWriteCoordinator } from './SessionWriteCoordinator'
-import type { SessionEventBus } from './session-events'
+import type { SessionApplicationEvent, SessionEventBus } from './session-events'
 import { createSessionMetaRecord } from './session-metadata'
 import { directoryFolderName, findDirectoryFolder, getSessionWorkingDirectory } from './working-directory-folders'
 
@@ -106,6 +106,8 @@ export class SessionService {
   private readonly folderStore: SessionFolderStorePort
   private folders: Promise<SessionFolder[]> | null = null
   private folderWrites: Promise<unknown> = Promise.resolve()
+  /** Events of what folder sync wrote itself: they must not start another sync. */
+  private readonly syncedFolderEvents = new WeakSet<SessionApplicationEvent>()
 
   constructor(
     readonly repository: SessionRepositoryPort,
@@ -316,6 +318,11 @@ export class SessionService {
     await this.publishListReset({ visible: true, archived: true })
   }
 
+  /** Rereads both chat lists after entries changed below this service. */
+  async refreshSessionLists(): Promise<void> {
+    await this.publishListReset({ visible: true, archived: true })
+  }
+
   /**
    * Applies `update` to the current folder list and returns the resulting
    * list; `null` leaves it unchanged. Folder writes run one at a time, so
@@ -323,14 +330,19 @@ export class SessionService {
    * rewritten: a session whose folder is gone is listed as unfiled (see
    * `getSessionListGroup`).
    */
-  updateSessionFolders(update: (folders: SessionFolder[]) => SessionFolder[] | null): Promise<SessionFolder[]> {
+  updateSessionFolders(
+    update: (folders: SessionFolder[]) => SessionFolder[] | null,
+    bySync = false
+  ): Promise<SessionFolder[]> {
     const write = this.folderWrites.then(async () => {
       const current = await this.listSessionFolders()
       const next = update(current)
       if (!next) return current
       await this.folderStore.save(next)
       this.folders = Promise.resolve(next)
-      await this.events.publish({ type: 'session-folders-changed', folders: next })
+      const event: SessionApplicationEvent = { type: 'session-folders-changed', folders: next }
+      if (bySync) this.syncedFolderEvents.add(event)
+      await this.events.publish(event)
       await this.publishListReset({ visible: true })
       return next
     })
@@ -340,6 +352,53 @@ export class SessionService {
 
   async saveSessionFolders(folders: SessionFolder[]): Promise<void> {
     await this.updateSessionFolders(() => folders)
+  }
+
+  isSyncedFolderWrite(event: SessionApplicationEvent): boolean {
+    return this.syncedFolderEvents.has(event)
+  }
+
+  /** Every chat, hidden and archived ones too, with the folder it is filed in. */
+  async listSessionFiling(): Promise<{ id: string; folderId?: string }[]> {
+    await this.initialize()
+    const records = await this.repository.meta.getAllIncludingHidden()
+    return records.map(({ id, folderId }) => ({ id, folderId }))
+  }
+
+  /**
+   * Files chats as folder sync decided, in turn with their other writes, like `moveSessionToFolder`. A chat
+   * that is no longer in `from` stays where it is. Returns the chats that could not be written.
+   */
+  async fileSyncedSessions(
+    moves: readonly { chatId: string; from: string | null; to: string | null }[]
+  ): Promise<string[]> {
+    await this.initialize()
+    const failed: string[] = []
+    await runInChunks([...moves], 20, async ({ chatId, from, to }) => {
+      try {
+        const result = await this.writes.executeCommand(chatId, {
+          type: 'header',
+          // A header command merges what this returns, so a chat that was moved meanwhile is not rewritten.
+          updater: (header) =>
+            ((header?.folderId || null) === from ? { folderId: to ?? undefined } : {}) as SessionHeader,
+        })
+        const event: SessionApplicationEvent = {
+          type: 'session-command-committed',
+          delta: result.delta,
+          meta: result.meta,
+          metaRevision: result.metaRevision,
+          preserveCachedGeneratingMessages: true,
+        }
+        this.syncedFolderEvents.add(event)
+        await this.events.publish(event)
+        await this.handleProjectionFailure(result)
+      } catch (error) {
+        failed.push(chatId)
+        await this.log('warn', 'Failed to file a synced chat', { sessionId: chatId, error: describeError(error) })
+      }
+    })
+    if (moves.length) await this.publishListReset({ visible: true })
+    return failed
   }
 
   /** Id of the folder that collects `directory`, created when it is missing. */

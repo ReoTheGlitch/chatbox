@@ -4,9 +4,6 @@ export type SessionStartupDiagnostic = {
   errorName: string
   message: string
   stack: string
-  /** Frame locations as the runtime reported them, so Sentry can attach debug IDs before its privacy filter runs. */
-  reportStack: string
-  reportId?: string
 }
 
 // Only application-owned messages may be included verbatim in a shareable report.
@@ -48,7 +45,6 @@ export function createStartupDiagnostic(
   let errorName = 'Error'
   let message = 'Error details omitted to protect private data'
   let stack = ''
-  let reportStack = ''
   try {
     const seen = new Set<Error>()
     for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
@@ -63,12 +59,11 @@ export function createStartupDiagnostic(
       const frames = stackFrames(error)
       // Keep code locations, never the exception header, local paths, URL parameters or arbitrary thrown values.
       stack = frames.map((frame) => `at ${frame.file}:${frame.line}:${frame.column}`).join('\n')
-      reportStack = frames.map((frame) => `    at ${frame.location}:${frame.line}:${frame.column}`).join('\n')
     }
   } catch {
     // Diagnostics must also work for exceptions with throwing getters.
   }
-  return { occurredAt: new Date().toISOString(), phase, errorName, message, stack, reportStack }
+  return { occurredAt: new Date().toISOString(), phase, errorName, message, stack }
 }
 
 const FRAME_PATTERN =
@@ -86,7 +81,7 @@ function stackFrames(error: Error) {
     .flatMap((line) => {
       const match = line.match(FRAME_PATTERN)
       if (!match) return []
-      return [{ location: match[1].replace(/[?#].*$/, ''), file: match[2], line: match[3], column: match[4] }]
+      return [{ file: match[2], line: match[3], column: match[4] }]
     })
     .slice(0, 20)
 }
@@ -109,7 +104,6 @@ export function formatStartupDiagnostic(
           `Stage: ${diagnostic.phase}`,
           `${diagnostic.errorName}: ${diagnostic.message}`,
           diagnostic.stack,
-          ...(diagnostic.reportId ? [`Sentry event ID: ${diagnostic.reportId}`] : []),
         ]
       : ['The previous load was interrupted. No error details were recorded.']),
   ]

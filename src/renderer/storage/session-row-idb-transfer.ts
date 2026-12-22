@@ -238,10 +238,17 @@ function selectStagedPaths(
   return selected
 }
 
+/** Lets another writer join the publish transaction, after its revision check and around its row writes. */
+export interface PublishHook {
+  stores: string[]
+  run: (tx: IDBTransaction, publishRows: () => Promise<void>) => Promise<void>
+}
+
 export async function stageIndexedDBRows(
   db: IDBDatabase,
   input: SessionRowCommit,
-  expectedRevision: number | null
+  expectedRevision: number | null,
+  hook?: PublishHook
 ): Promise<SessionRowWriter> {
   const commit = structuredClone(input)
   const sessionId = commit.record.id
@@ -349,16 +356,19 @@ export async function stageIndexedDBRows(
             'readwrite',
             async (tx) => {
               assertRevision(sessionId, expectedRevision, storedRevision(await head(tx, sessionId)))
-              const selected = selectStagedPaths(threads.values(), links, commit.record.activeThreadId)
-              for (const store of [THREADS, MESSAGES, MESSAGE_TREE, SESSION_ROW_TOKEN_CACHE_STORE])
-                await requestValue(tx.objectStore(store).delete(sessionRange(sessionId)))
-              if (spilled) await visitStage(tx, stageId, (entry) => publishRow(tx, entry, selected))
-              for (const entry of buffered) publishRow(tx, entry, selected)
-              await requestValue(tx.objectStore(THREADS).put(revisionHead(sessionId, commit)))
-              invalidateIndexedDBResources(tx, sessionId)
-              if (spilled) await requestValue(tx.objectStore(ROW_TRANSFER_STAGE).delete(sessionRange(stageId)))
+              const publishRows = async () => {
+                const selected = selectStagedPaths(threads.values(), links, commit.record.activeThreadId)
+                for (const store of [THREADS, MESSAGES, MESSAGE_TREE, SESSION_ROW_TOKEN_CACHE_STORE])
+                  await requestValue(tx.objectStore(store).delete(sessionRange(sessionId)))
+                if (spilled) await visitStage(tx, stageId, (entry) => publishRow(tx, entry, selected))
+                for (const entry of buffered) publishRow(tx, entry, selected)
+                await requestValue(tx.objectStore(THREADS).put(revisionHead(sessionId, commit)))
+                invalidateIndexedDBResources(tx, sessionId)
+                if (spilled) await requestValue(tx.objectStore(ROW_TRANSFER_STAGE).delete(sessionRange(stageId)))
+              }
+              await (hook ? hook.run(tx, publishRows) : publishRows())
             },
-            [...ROW_STORES, ROW_TRANSFER_STAGE]
+            [...ROW_STORES, ROW_TRANSFER_STAGE, ...(hook?.stores ?? [])]
           )
           buffered = []
           phase = 'published'

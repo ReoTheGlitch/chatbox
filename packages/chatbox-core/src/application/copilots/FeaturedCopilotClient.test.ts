@@ -3,9 +3,8 @@ import { FeaturedCopilotClient } from './FeaturedCopilotClient'
 
 function setup() {
   const request = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>()
-  const deviceId = vi.fn(() => Promise.resolve('device-id'))
-  const client = new FeaturedCopilotClient({ request, apiOrigin: 'https://api.example.com/', deviceId })
-  return { client, request, deviceId }
+  const client = new FeaturedCopilotClient({ request, apiOrigin: 'https://api.example.com/' })
+  return { client, request }
 }
 
 describe('FeaturedCopilotClient', () => {
@@ -76,19 +75,10 @@ describe('FeaturedCopilotClient', () => {
     }
   )
 
-  test('usage payload matches the existing API and cannot fail the user action', async () => {
-    const { client, request, deviceId } = setup()
-    request.mockRejectedValue(new Error('offline'))
-    await expect(client.recordUsage('one', 'use_copilot')).resolves.toBeUndefined()
-    expect(request).toHaveBeenCalledWith(
-      'https://api.example.com/api/system_copilots/record_usage',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ id: 'one', action: 'use_copilot', device_id: 'device-id' }),
-      })
-    )
-    deviceId.mockRejectedValueOnce(new Error('device unavailable'))
-    await expect(client.recordUsage('one', 'create_session')).resolves.toBeUndefined()
-    expect(request).toHaveBeenCalledOnce()
+  test('drops a character profile sent by the server', async () => {
+    const { client, request } = setup()
+    const copilot = { id: 'c', name: 'n', prompt: 'p' }
+    request.mockResolvedValue(Response.json({ data: [{ ...copilot, character: { greetings: [] } }] }))
+    expect((await client.list({ lang: 'en' })).data).toEqual([copilot])
   })
 })

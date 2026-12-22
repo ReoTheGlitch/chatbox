@@ -4,7 +4,7 @@ import type { KeyValueStoragePort } from '../../ports'
 import { COPILOT_MEMORY_OWNERS_STORAGE_KEY } from '../memory/MemoryPreferences'
 import { MemoryService } from '../memory/MemoryService'
 import { COPILOT_PREFERENCES_STORAGE_KEY, CopilotPreferences } from './CopilotPreferences'
-import { CopilotService, MY_COPILOTS_STORAGE_KEY, searchCopilots } from './CopilotService'
+import { CopilotService, MY_COPILOTS_STORAGE_KEY, readCharacterProfile, searchCopilots } from './CopilotService'
 
 class MemoryStorage implements KeyValueStoragePort {
   values = new Map<string, unknown>()
@@ -41,6 +41,23 @@ function deferred<T>() {
 }
 
 describe('CopilotService', () => {
+  test('a damaged character profile neither breaks the list nor gets read', async () => {
+    const storage = new MemoryStorage()
+    const profile = { greetings: ['Welcome.'] }
+    storage.values.set(MY_COPILOTS_STORAGE_KEY, [
+      copilot('good', { character: profile }),
+      copilot('damaged', { character: { greetings: 'no' } as never }),
+    ])
+    const service = new CopilotService({ storage })
+    await service.hydrate()
+    const [good, damaged] = service.getSnapshot().copilots
+    expect(readCharacterProfile(good)).toEqual(profile)
+    expect(readCharacterProfile(damaged)).toBeUndefined()
+
+    const saved = await service.addFeatured(copilot('featured', { character: profile }))
+    expect(saved).not.toHaveProperty('character')
+  })
+
   test('storage callback failures preserve the Copilot snapshot while reload failures are reported', async () => {
     const storage = new MemoryStorage()
     const service = new CopilotService({ storage })

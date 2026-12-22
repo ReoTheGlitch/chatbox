@@ -18,10 +18,12 @@ import {
   ROW_TRANSFER_STAGE,
   revisionHead,
   SESSION_ROW_TOKEN_CACHE_STORE,
+  SYNC_STORES,
   storedRevision,
   SESSION_ROW_THREAD_STORE as THREADS,
 } from './session-row-idb-records'
 import { invalidateIndexedDBResources } from './session-row-idb-resources'
+import { applyIndexedDBImportSync } from './session-row-idb-sync-records'
 import { requestValue, transaction } from './session-row-idb-transfer'
 import { MESSAGE_TREE, putTranscriptMessage } from './session-row-idb-tree'
 
@@ -229,6 +231,8 @@ function createImportWriter(db: IDBDatabase, id: string, commit: SessionRowCommi
               throw new Error('Session row revision is invalid')
             if (actual === Number.MAX_SAFE_INTEGER) throw new Error('Session row revision is exhausted')
             commit.revision = (actual ?? 0) + 1
+            // Reads the rows being replaced, so it must run before they are deleted.
+            await applyIndexedDBImportSync(tx, commit.record)
             for (const name of visibleStores) tx.objectStore(name).delete(sessionRange(sessionId))
             for (const thread of current.threads.values()) {
               tx.objectStore(THREADS).put(thread)
@@ -248,7 +252,7 @@ function createImportWriter(db: IDBDatabase, id: string, commit: SessionRowCommi
             invalidateIndexedDBResources(tx, sessionId)
             stage.delete(allRange(id))
           },
-          [...ROW_STORES, ROW_TRANSFER_STAGE]
+          [...ROW_STORES, ROW_TRANSFER_STAGE, ...SYNC_STORES]
         )
         phase = 'published'
         index = undefined

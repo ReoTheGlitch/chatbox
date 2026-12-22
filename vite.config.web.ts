@@ -23,7 +23,6 @@ import {
   injectBaseTag,
   injectReleaseDate,
   injectViewportContent,
-  replacePlausibleDomain,
 } from './electron.vite.config'
 
 export default defineConfig({
@@ -40,7 +39,6 @@ export default defineConfig({
     injectViewportContent(false),
     injectBaseTag(),
     injectReleaseDate(),
-    replacePlausibleDomain(),
   ],
   resolve: {
     alias: {

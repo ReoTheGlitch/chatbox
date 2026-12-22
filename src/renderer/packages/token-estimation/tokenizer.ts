@@ -5,8 +5,8 @@
 import { setTokenizerErrorReporter } from '@shared/token-estimation/tokenizer'
 import { reportError } from '@/utils/sentry'
 
-// Restore the pre-extraction behavior: tokenizer failures are reported to Sentry
-// on the renderer. (Shared defaults to a no-op so it can't import Sentry directly.)
+// Restore the pre-extraction behavior: tokenizer failures are logged
+// on the renderer. (Shared defaults to a no-op so it can't import the logger.)
 setTokenizerErrorReporter((error) =>
   reportError(error, {
     domain: 'token-estimation',

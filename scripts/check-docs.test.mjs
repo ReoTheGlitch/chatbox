@@ -35,9 +35,9 @@ test('the checked-in documentation and plan registry are valid', () => {
 test('scans tracked Markdown outside the root and docs directory', () => {
   const markdownFiles = trackedMarkdownFiles()
 
-  assert.ok(markdownFiles.includes('README-CN.md'))
+  assert.ok(markdownFiles.includes('doc/README-CN.md'))
   assert.ok(markdownFiles.includes('.github/ISSUE_TEMPLATE/bug_report.md'))
-  assert.ok(markdownFiles.includes('.claude/rules/generation-flow.md'))
+  assert.ok(markdownFiles.includes('.claude/skills/i18n-translate/SKILL.md'))
   assert.ok(!markdownFiles.includes('.claude/skills/playwright-cli/SKILL.md'))
 })
 

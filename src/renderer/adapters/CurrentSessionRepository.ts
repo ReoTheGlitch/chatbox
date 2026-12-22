@@ -5,19 +5,19 @@ import {
   SessionMigrationError,
   SessionRowWriteQueue,
 } from '@chatbox/core/application/session'
-import { SessionActionBlockedError } from '@chatbox/core/session/action-gates'
-import { throwIfAborted } from '@chatbox/core/utils/abort'
 import {
   type SessionHeaderRead,
   type SessionMetaRepositoryPort,
   SessionRepositoryError,
-  SessionStorageBusyError,
   type SessionRepositoryOperation,
   type SessionRepositoryPort,
   SessionRowConflictError,
   type SessionRowStorePort,
+  SessionStorageBusyError,
   SessionWriteConflictError,
 } from '@chatbox/core/ports'
+import { SessionActionBlockedError } from '@chatbox/core/session/action-gates'
+import { throwIfAborted } from '@chatbox/core/utils/abort'
 import type { Session, SessionHeader, SessionMetaPage, SessionMetaRecord } from '@shared/types'
 import platform from '@/platform'
 import storage from '@/storage'
@@ -484,6 +484,11 @@ export class CurrentSessionRepository implements SessionRepositoryPort {
     ...args: Parameters<SessionRepositoryPort['deleteSession']>
   ): ReturnType<SessionRepositoryPort['deleteSession']> {
     return this.withForegroundSessionWork(() => this.getData().deleteSession(...args))
+  }
+
+  /** For a chat sync deleted. The caller holds the chat's write lock. */
+  discardSessionRecord(sessionId: string): Promise<void> {
+    return normalizeRepositoryError('initialize', () => this.getData().discardSessionRecord(sessionId), sessionId)
   }
 
   readSessionRevision(sessionId: string): Promise<number | null> {

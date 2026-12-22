@@ -49,7 +49,7 @@ vi.mock('@/analytics/model-selection', () => ({
   trackUpgradeModelClick: vi.fn(),
   trackProTrialUpgradeClick: vi.fn(),
 }))
-vi.mock('@/packages/remote', () => ({ recordAdvancedModelListClick: vi.fn() }))
+vi.mock('@/packages/remote', () => ({}))
 vi.mock('@/platform', () => ({ default: { openLink: vi.fn() } }))
 vi.mock('./DetailCard', () => ({ DetailCard: () => null }))
 vi.mock('./GenericProviderRows', () => ({ GenericProviderRows: () => null }))

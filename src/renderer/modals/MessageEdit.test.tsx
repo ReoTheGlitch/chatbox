@@ -53,6 +53,7 @@ vi.mock('@/components/common/AdaptiveModal', () => {
   return { AdaptiveModal }
 })
 
+import { openEditors } from '@/sync/open-editors'
 import MessageEdit from './MessageEdit'
 
 const message: Message = { id: 'message', role: 'user', contentParts: [{ type: 'text', text: 'Original draft' }] }
@@ -121,6 +122,14 @@ describe('MessageEdit pending submission', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+  })
+
+  test('registers as an open editor, so sync leaves the chat alone', async () => {
+    expect(openEditors.isEditing('session')).toBe(false)
+    await showEditor()
+    expect(openEditors.isEditing('session')).toBe(true)
+    cleanup()
+    expect(openEditors.isEditing('session')).toBe(false)
   })
 
   test('immediately locks the draft and prevents duplicate mouse and keyboard submissions through both prechecks', async () => {
@@ -226,5 +235,49 @@ describe('MessageEdit pending submission', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(mocks.save).toHaveBeenCalledTimes(2)
     expect(mocks.locks).not.toHaveBeenCalled()
+  })
+
+  describe('after sync changed the chat', () => {
+    const syncWrites = () => openEditors.beginSyncWrite('session')()
+    const expectKept = async (input: HTMLTextAreaElement) => {
+      expect((await screen.findByRole('alert')).textContent).toContain('changed through sync')
+      expect(screen.getByRole('dialog')).toBeTruthy()
+      expect(input.value).toBe('Edited draft')
+      expect(mocks.save).not.toHaveBeenCalled()
+      expect(mocks.resend).not.toHaveBeenCalled()
+    }
+
+    test.each([
+      ['Save', [message]],
+      ['Save', []],
+      ['Save & Resend', [message]],
+      ['Save & Resend', []],
+    ])('%s does not overwrite and keeps the text (live messages: %j)', async (button, messages) => {
+      const input = await showEditor()
+      syncWrites()
+      mocks.read.mockResolvedValue({ messages })
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      await expectKept(input)
+    })
+
+    test.each([[{ ctrlKey: true }], [{ ctrlKey: true, shiftKey: true }]])(
+      'the keyboard path does not overwrite either: %j',
+      async (keys) => {
+        const input = await showEditor()
+        syncWrites()
+        fireEvent.keyDown(input, { key: 'Enter', ...keys })
+        await expectKept(input)
+      }
+    )
+
+    test('notices a sync write that starts while the resend is being prepared', async () => {
+      const input = await showEditor()
+      mocks.prepareBranchCreation.mockImplementationOnce(async () => {
+        syncWrites()
+        return true
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Save & Resend' }))
+      await expectKept(input)
+    })
   })
 })
