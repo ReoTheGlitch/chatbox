@@ -78,9 +78,10 @@ The app still contacts Chatbox's servers for its remote configuration and for Ch
 | Type check | Passed |
 | Telemetry, startup, settings and analytics unit tests | Passed |
 | Phone web bundle | Passed; the page loads no remote scripts |
+| `pnpm build:android` on Linux, start to finish | Passed |
 | Debug and release APK, the release one signed with a throwaway key | Built, 39 MB and 36 MB; backup is off and permissions are as expected |
 
-Not tested yet: running the app on an emulator or a phone, chatting, surviving a restart, exports, dictation, building on Windows or macOS, and the APK step of `pnpm build:android` (Gradle was run directly with the same options).
+Not tested yet: running the app on an emulator or a phone, chatting, surviving a restart, exports, dictation, and building on Windows or macOS.
 
 ## Decisions
 
@@ -91,3 +92,4 @@ Not tested yet: running the app on an emulator or a phone, chatting, surviving a
 | 2026-12-22 | Telemetry off by build target, not by default setting | A setting can be changed by importing a backup |
 | 2026-12-22 | No online speech fallback | Dictated text would leave the phone |
 | 2026-12-22 | Signing key supplied by the owner | The repository is public |
+| 2026-12-22 | SIM and display-density changes do not restart the screen | Android restarted the app twice while the emulator's SIM came up; on a phone that would cut off a reply |
