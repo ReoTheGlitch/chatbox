@@ -9,6 +9,7 @@ import { SettingRow, SettingSwitchRow, SettingsPage, SettingsSection } from '@/c
 import { useFieldDraft } from '@/hooks/useFieldDraft'
 import platform from '@/platform'
 import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
+import { TELEMETRY_AVAILABLE } from '@/variables'
 
 export const Route = createFileRoute('/settings/advanced')({
   component: RouteComponent,
@@ -132,15 +133,17 @@ export function RouteComponent() {
       </SettingsSection>
       <SettingsSection title={t('Diagnostics & privacy')}>
         <DiagnosticLogsRow />
-        <SettingSwitchRow
-          settingId="error-reporting"
-          label={t('Error Reporting')}
-          description={t(
-            'Chatbox respects your privacy and only uploads anonymous error data and events when necessary. You can change your preferences at any time in the settings.'
-          )}
-          checked={allowReportingAndTracking}
-          onChange={(checked) => setSettings({ allowReportingAndTracking: checked })}
-        />
+        {TELEMETRY_AVAILABLE && (
+          <SettingSwitchRow
+            settingId="error-reporting"
+            label={t('Error Reporting')}
+            description={t(
+              'Chatbox respects your privacy and only uploads anonymous error data and events when necessary. You can change your preferences at any time in the settings.'
+            )}
+            checked={allowReportingAndTracking}
+            onChange={(checked) => setSettings({ allowReportingAndTracking: checked })}
+          />
+        )}
       </SettingsSection>
     </SettingsPage>
   )

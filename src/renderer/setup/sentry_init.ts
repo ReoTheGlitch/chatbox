@@ -1,7 +1,7 @@
 import * as Sentry from '@sentry/react'
 import { createSentryEventProcessor } from '@shared/utils/sentry_policy'
 import { initSettingsStore, settingsStore } from '@/stores/settingsStore'
-import { CHATBOX_BUILD_PLATFORM, CHATBOX_BUILD_TARGET, NODE_ENV } from '@/variables'
+import { CHATBOX_BUILD_PLATFORM, CHATBOX_BUILD_TARGET, NODE_ENV, TELEMETRY_AVAILABLE } from '@/variables'
 import platform from '../platform'
 import { sessionDiagnosticsIntegrations } from './session-diagnostics-integrations'
 
@@ -13,6 +13,7 @@ const processSentryEvent = createSentryEventProcessor({
 let sentryInitPromise: Promise<boolean> | undefined
 
 async function initializeSentry(): Promise<boolean> {
+  if (!TELEMETRY_AVAILABLE) return false
   try {
     const settings = await initSettingsStore()
     if (!settings.allowReportingAndTracking) {

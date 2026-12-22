@@ -82,6 +82,27 @@ export function injectReleaseDate(): Plugin {
 }
 
 /**
+ * Vite plugin to remove the third-party analytics scripts from phone builds.
+ * Fails the build if upstream changes the tags, so they cannot return unnoticed.
+ */
+export function removeAnalyticsScripts(): Plugin {
+  const analyticsScript =
+    /<script\b[^>]*\bsrc="https:\/\/(?:www\.googletagmanager\.com|plausible\.midway\.run)\/[^"]*"[^>]*>\s*<\/script>/g
+  return {
+    name: 'remove-analytics-scripts',
+    transformIndexHtml(html) {
+      const cleaned = html.replace(analyticsScript, '')
+      if (/<script\b[^>]*\bsrc="https?:/.test(cleaned)) {
+        throw new Error(
+          'Phone builds must not load remote scripts: update removeAnalyticsScripts in electron.vite.config.ts'
+        )
+      }
+      return cleaned
+    },
+  }
+}
+
+/**
  * Vite plugin to replace Plausible data-domain for web builds
  */
 export function replacePlausibleDomain(): Plugin {
@@ -311,6 +332,7 @@ export default defineConfig(({ mode }) => {
         isWeb ? injectBaseTag() : undefined,
         injectReleaseDate(),
         isWeb ? replacePlausibleDomain() : undefined,
+        isMobile ? removeAnalyticsScripts() : undefined,
         visualizer({
           filename: 'release/app/dist/renderer/stats.html',
           open: false,

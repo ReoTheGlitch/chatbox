@@ -26,6 +26,7 @@ import { isSessionGenerating } from '@/stores/sessionActivityStore'
 import { initSettingsStore } from '@/stores/settingsStore'
 import { initUpdateListeners } from '@/stores/updateStore'
 import { reportError } from '@/utils/sentry'
+import { TELEMETRY_AVAILABLE } from '@/variables'
 import { applyAutomationSeedIfPresent } from './automation-seed'
 import type { RendererApplication } from './createRendererApplication'
 import { sessionRepository } from './renderer-application'
@@ -68,11 +69,13 @@ export async function initializeRenderer(): Promise<void> {
 
   // Migrate persisted consent before any settings-backed telemetry initializes.
   await initSentry()
-  void initGoogleAnalyticsTracking()
-  void initPlausibleTracking((onResolved) => {
-    getRouter().subscribe('onResolved', ({ hrefChanged }) => onResolved(hrefChanged))
-  })
-  void initJkTracking()
+  if (TELEMETRY_AVAILABLE) {
+    void initGoogleAnalyticsTracking()
+    void initPlausibleTracking((onResolved) => {
+      getRouter().subscribe('onResolved', ({ hrefChanged }) => onResolved(hrefChanged))
+    })
+    void initJkTracking()
+  }
   initMainProcessTokenUsage()
 
   if (migrationError !== undefined) {

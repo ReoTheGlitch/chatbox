@@ -1,5 +1,6 @@
 import { normalizePlausibleUrl, type Plausible } from '@/analytics/plausible'
 import { settingsStore } from '@/stores/settingsStore'
+import { TELEMETRY_AVAILABLE } from '@/variables'
 
 declare global {
   interface Window {
@@ -8,7 +9,7 @@ declare global {
 }
 
 export function trackEvent(event: string, props: Record<string, unknown> = {}) {
-  if (typeof window === 'undefined' || !window.plausible) {
+  if (!TELEMETRY_AVAILABLE || typeof window === 'undefined' || !window.plausible) {
     return
   }
   // The Plausible script tag loads unconditionally in index.html, so the opt-out

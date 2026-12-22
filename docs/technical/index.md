@@ -20,6 +20,7 @@
 | [App 存储地图](./storage-map.md) | 业务分类、平台介质、关键 key、附件与备份范围 |
 | [数据备份与恢复边界](./data-backup.md) | 设置入口可用状态、普通数据操作、V3 与 V1/V2 适配交付边界 |
 | [局域网同步与故事 Agent 调研](./lan-sync-and-story-agent-study.md) | PC 与手机局域网同步方案、RP / 写作 Agent 能力、开源选型与分阶段计划（英文） |
+| [Android 应用](./android-app.md) | 本 fork 的 Android 构建、签名与更新、原生插件、隐私边界与测试记录（英文） |
 | [DeepSeek 对话导入](./deepseek-import.md) | ZIP/链接双入口、分支与附件转换和部分导入边界 |
 | [工具步间上下文压缩](./mid-run-compaction.md) | 生成分段、分支归属、摘要边界与步间上下文替换 |
 | [Session Attachment RAG 评测](./session-attachment-rag-eval.md) | 大文件问答 RAG 的模型工具调用评测、真实 Chatbox 流程与 fixture 策略 |

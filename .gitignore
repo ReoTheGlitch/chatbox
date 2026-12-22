@@ -208,3 +208,6 @@ tmp_*.*
 # Local headless evaluation artifacts
 /jobs/
 /scripts/terminal_bench/__pycache__/
+
+# Built phone apps
+release/android/

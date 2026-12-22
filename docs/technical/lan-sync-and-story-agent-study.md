@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: study only. Nothing described under "Proposed" exists in the code yet.
+> Status: phase 1, the [Android app](./android-app.md), is built. Sync and the story features are still proposals: nothing described under "Proposed" exists in the code yet.
 
 Two questions: how to sync chats between a PC and phones on the local network, and how to give the app useful agent abilities for roleplay (RP) and fiction writing.
 
@@ -27,7 +27,7 @@ Two questions: how to sync chats between a PC and phones on the local network, a
 
 - **No network listener for this.** The existing local servers serve OAuth callbacks and sandbox previews only.
 - **No merge.** Import overwrites a session with the same ID, so if both devices changed it, one side would be lost.
-- **No native phone project.** `android/`, `ios/` and the Capacitor config are excluded from the open repository.
+- **No native phone project.** `android/`, `ios/` and the Capacitor config are excluded from the open repository. This fork now has its own `android/`.
 - **Session data lives in the renderer.** An HTTP server in the Electron main process must reach it over IPC, so the desktop app has to be running.
 - **Backup UI is blocking.** `rendererBackupService` shows a full-screen task. Sync should use the core import/export functions directly.
 
@@ -137,7 +137,7 @@ These papers test story generation, not interactive RP.
 ## Privacy
 
 - The fork is public. Never commit chats, backups, characters, API keys, `.env` files, signing keys or addresses. Test data must be invented.
-- The app ships Google Analytics, Plausible and Sentry code. Our own builds should strip it or leave reporting disabled, and confirm by watching network traffic.
+- The app ships Google Analytics, Plausible and Sentry code. This fork's phone builds strip it; the desktop build still has it.
 
 ## What was tested
 
@@ -153,7 +153,7 @@ These papers test story generation, not interactive RP.
 
 Not tested: any physical phone, model calls from a phone, iOS, and sync itself.
 
-Six native plugins the UI calls have no source in this repository: `AppIcon`, `SystemSpeech`, `DocumentSaver`, `BackgroundStream`, `ChatboxWebView` and `MobileSystemTools`. Expect file saving on Android, system speech and icon switching to fail until they are replaced or hidden.
+Six native plugins the UI calls have no source in this repository: `AppIcon`, `SystemSpeech`, `DocumentSaver`, `BackgroundStream`, `ChatboxWebView` and `MobileSystemTools`. The [Android app](./android-app.md#native-plugins) now provides the two that Android needs, `DocumentSaver` and `SystemSpeech`.
 
 ## Delivery plan
 

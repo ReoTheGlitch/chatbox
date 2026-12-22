@@ -4,7 +4,7 @@ import dayjs from 'dayjs'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { remoteConfigAtom } from '@/stores/atoms'
-import { CHATBOX_BUILD_CHANNEL, CHATBOX_BUILD_PLATFORM } from '@/variables'
+import { CHATBOX_BUILD_CHANNEL, CHATBOX_BUILD_PLATFORM, TELEMETRY_AVAILABLE } from '@/variables'
 import * as remote from '../packages/remote'
 import platform from '../platform'
 
@@ -56,7 +56,8 @@ export default function useVersion() {
   const { data: needCheckUpdate = false } = useQuery({
     queryKey: ['app-update-check', version],
     queryFn: () => checkNeedUpdate(version),
-    enabled: Boolean(version),
+    // The server only knows the official phone app, and the request carries an install ID.
+    enabled: Boolean(version) && TELEMETRY_AVAILABLE,
     staleTime: UPDATE_CHECK_INTERVAL_MS,
     refetchInterval: UPDATE_CHECK_INTERVAL_MS,
     refetchIntervalInBackground: true,
