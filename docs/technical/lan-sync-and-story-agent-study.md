@@ -156,3 +156,11 @@ Phase 4 does not depend on phases 1 to 3 and can run in parallel.
 | 2026-12-22 | Recommend story features in Chat Mode | Work Mode removes RP controls |
 
 Related: [session management](./session-management.md), [backup boundaries](./data-backup.md), [mobile Work Mode](./mobile-work-mode.md), [chat and work modes](./chat-work-mode-split.md).
+
+## Where to go on
+
+State of December 2026, after commit `d35f32b` (story memory, folder sync, several phones, no tracking):
+
+- Done: type check without errors; full test suite, 13,089 passed, 118 skipped, none failed. The PC app builds.
+- Next: try these in the built PC app and an Android emulator: scene summaries, story state, switching the greeting, folder sync (rename, move, delete, clash), the older sync features again, a backup import, a damaged character list. Then record the results in the documents of each feature, build the Windows folder and update the pull request text.
+- Open decision for the user: also remove the requests the apps send to Chatbox's servers by themselves, and the host lookup for custom providers (table in [analytics](./analytics.md)).
