@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { IndexedDBSessionRowStore, SESSION_ROW_DB_NAME } from '../SessionRowStorage'
 import { useDbSchemaGuardStore } from '../db-schema-guard'
+import { IndexedDBSessionRowStore, SESSION_ROW_DB_NAME } from '../SessionRowStorage'
 
 const opened: IndexedDBSessionRowStore[] = []
 
@@ -47,11 +47,17 @@ it('creates the complete row schema at version 1 with bounded initialization', a
       'rowTransferStage',
       'sessionResourceState',
       'sessionResources',
+      'syncHistory',
+      'syncJournal',
+      'syncMerged',
+      'syncRecords',
+      'syncRecovery',
+      'syncRecoveryContent',
       'threads',
       'tokenCache',
     ])
     const threads = db.transaction('threads').objectStore('threads')
-    expect(Array.from(threads.indexNames)).toEqual(['bySession', 'byThreadOrder'])
+    expect(Array.from(threads.indexNames)).toEqual(['byOrder', 'bySession', 'byThreadOrder'])
     expect(threads.index('byThreadOrder').keyPath).toEqual(['sessionId', 'threadOrder', 'threadId'])
     expect(cursor).not.toHaveBeenCalled()
   } finally {

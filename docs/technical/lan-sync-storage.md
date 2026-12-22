@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: the port, an in-memory store and its contract tests exist. The app does not use them yet, and neither real storage (IndexedDB, SQLite) implements them. Part of step 2 of the [design](./lan-sync-design.md).
+> Status: the port, an in-memory store and its contract tests exist. IndexedDB (desktop and web) implements it; SQLite (Android) is in progress. The app does not use it yet. Part of step 2 of the [design](./lan-sync-design.md).
 
 The storage side of sync runs the plans made by the merge rules. Interface and exact semantics: `packages/chatbox-core/src/ports/session-sync-store.ts`.
 
@@ -62,10 +62,21 @@ Both real import paths must do this inside their own publish transaction:
 
 Corrupt records do not make the import fail.
 
+## IndexedDB
+
+Code: `src/renderer/storage/session-row-idb-sync.ts`, reached as `IndexedDBSessionRowStore.sync`.
+
+- Six stores are added to `chatbox-messages`: `syncRecords`, `syncHistory`, `syncMerged`, `syncRecovery` (summaries), `syncRecoveryContent` (whole chats) and `syncJournal`, plus an index on the revision heads. Existing databases are upgraded on the next open; chat rows are not changed.
+- A replacement uses the normal staged publish, with the sync writes joined to its transaction.
+- `listChats` makes four requests however many chats there are. Damage limited to history or merged IDs shows only when the chat is read.
+- A backup import over rows that cannot be read still succeeds and keeps those rows as the recovery copy.
+
+Tests on a simulated IndexedDB: the contract suite; an abort at every single write of replace, delete, keep and import; a sync write racing a normal save; a 9 MB chat; and an upgrade from the previous schema with data, then opening it with that schema again. Not tested: a real browser or Electron, a real older release opening the upgraded database, several tabs during the upgrade, a full disk, and how long the new index takes on a large database.
+
 ## Tested and not tested
 
 The contract suite (`ports/testing/session-sync-store-contract.ts`) runs against the in-memory store: failed publishes, stale revision or token, deletion states, recovery, journal, long history, chats over 1 MiB, unicode, import effects and `checkedRevision`. Deliberately broken stores made it fail.
 
 At 200,000 history and merged entries, one record is 14 MB as JSON; on the build machine validation took about 160 ms and planning a clash about 430 ms.
 
-Not tested: IndexedDB, SQLite, real devices, real kills or full storage. The requirements that listing reads no histories and runs no query per chat cannot be checked by the contract tests.
+Not tested: SQLite, real devices, real kills or full storage. The requirements that listing reads no histories and runs no query per chat cannot be checked by the contract tests.
