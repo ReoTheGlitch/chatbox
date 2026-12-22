@@ -67,6 +67,7 @@ The UI calls plugins whose native source is not in the open repository. This for
 | Analytics and error reports | Removed from phone builds: Google Analytics, Plausible and Sentry never start, even if an imported desktop backup has reporting switched on. The build fails if a remote script returns to the page |
 | Update check | Off in phone builds. It sends an installation ID to Chatbox's server and only knows the official app |
 | Android cloud backup and phone-to-phone transfer | Excluded, so chats and API keys are not copied to a Google account. Use the app's own backup before changing phones |
+| System log | Off. Capacitor's debug logging would copy chat text into the phone's log |
 | Plain HTTP | Allowed, so the app can reach model servers on the local network, such as Ollama. Use `https://` for anything on the internet: Android will not block an `http://` address |
 
 The app still contacts Chatbox's servers for its remote configuration and for Chatbox AI features. The desktop build still contains the analytics code; its setting is under Settings, Advanced.

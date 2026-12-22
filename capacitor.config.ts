@@ -6,6 +6,8 @@ const config: CapacitorConfig = {
   appId: 'org.chatboxce.lan',
   appName: 'Chatbox CE',
   webDir: 'release/app/dist/mobile',
+  // Debug builds would otherwise copy every database call, and so chat text, into the phone's system log.
+  loggingBehavior: 'none',
   // Plain-HTTP model servers are reached through native requests, never from inside the page.
   android: { allowMixedContent: false },
   // The app hides the splash itself after startup.

@@ -10,7 +10,7 @@ Two questions: how to sync chats between a PC and phones on the local network, a
 
 | Question | Answer |
 |---|---|
-| Sync | Desktop app is the hub. Phones run our own Capacitor build and keep a full local copy. A small custom HTTP protocol exchanges changed sessions, reusing the V3 backup format. |
+| Sync | Desktop app is the hub. Phones run our own Capacitor build and keep a full local copy. A small custom HTTPS protocol exchanges changed sessions. When both sides changed, both versions are kept. |
 | Agent abilities | Already present as Work Mode, on desktop and Capacitor. It is built for office and coding tasks and removes several things RP needs. Add story tools to Chat Mode instead. |
 | First step | A phone build we can compile ourselves. The published phone app cannot be modified, so sync depends on this. |
 
@@ -20,7 +20,7 @@ Two questions: how to sync chats between a PC and phones on the local network, a
 
 - Every session has a revision that increases on each write. Deleting rows leaves a revision tombstone (`deleteRows` and `getRevision` in `src/renderer/storage/SessionRowStorage.ts`).
 - Messages have stable IDs, a parent, a sibling order and `updatedAt` (`packages/chatbox-core/src/session/session-tree/types.ts`).
-- V3 backup exports selected sessions with attachments and can omit credentials. Import replaces each session atomically (`packages/chatbox-core/src/backup-host/host.ts`).
+- V3 backup exports selected sessions with attachments and can omit credentials. Import replaces each session atomically (`packages/chatbox-core/src/backup-host/host.ts`), but without checking for newer changes.
 - The desktop, web and Capacitor stores share one row interface, `SessionRowStorePort`.
 
 ### What is missing
@@ -43,30 +43,9 @@ Option B was tested at phone size over `http://<LAN address>`: the UI loads, but
 
 On iPhone, free signing [expires after 7 days](https://developer.apple.com/support/compare-memberships/), and building needs a Mac. Android has neither limit.
 
-### Proposed protocol
+### Protocol
 
-1. **Pair.** The PC shows a QR code with address, port, a one-time code and a key. The phone gets its own token, which the PC can revoke.
-2. **Compare.** Each side lists `{sessionId, revision, deleted}`. For each peer, both store the pair of revisions seen at the last successful sync. Revisions are local counters, so they are never compared across devices.
-3. **Transfer.**
-
-| Changed since last sync | Action |
-|---|---|
-| Neither | Nothing |
-| One side | Send that session, replace it on the other side, record both new revisions |
-| Both | First version: keep both, saving the incoming one as a "conflict copy". Later: merge by message ID and keep differing replies as branches |
-| Deleted on one, unchanged on the other | Delete |
-| Deleted on one, changed on the other | Keep the changed one |
-
-4. **Skip** sessions that are generating and retry them later.
-
-First version: sessions and their attachments. Second: copilots, Soul, memories and folders. API keys and login data never sync by default.
-
-### Security rules
-
-- Listener is off by default, needs pairing, and refuses unauthenticated requests.
-- Encrypt payloads with AES-GCM using the pairing key, with replay protection. Plain HTTP on Wi-Fi exposes chats.
-- Send through [CapacitorHttp](https://capacitorjs.com/docs/apis/http) to avoid WebView mixed-content blocking. Android [blocks cleartext by default](https://developer.android.com/privacy-and-security/security-config), so the build needs an explicit opt-in.
-- Sync logs hold counts and IDs, never message text.
+See the [LAN sync design](./lan-sync-design.md). The first proposal here, comparing revision pairs and reusing backup import, was dropped: in a simulation it lost messages.
 
 ### Open source considered
 
@@ -161,7 +140,7 @@ Six native plugins the UI calls have no source in this repository: `AppIcon`, `S
 |---|---|---|
 | 1 | Android build | Installs on a phone, chats, survives restart |
 | 2 | Pairing and one-way pull | Phone receives PC sessions with attachments |
-| 3 | Two-way sync, deletions, conflict copies | Tests cover every row of the protocol table; no message lost after an interrupted transfer |
+| 3 | Two-way sync, deletions, conflict copies | Tests cover the rules and scenarios of the [design](./lan-sync-design.md); no message lost after an interrupted transfer |
 | 4 | Card import and lorebook | Imported card and its lore affect a chat on both devices |
 | 5 | Summaries and story state | State stays correct when switching branches |
 
@@ -172,7 +151,8 @@ Phase 4 does not depend on phases 1 to 3 and can run in parallel.
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-12-22 | Recommend a custom protocol over a sync engine | Single user, stable IDs, revisions and atomic import already exist |
-| 2026-12-22 | Recommend keeping conflict copies in the first version | Simplest rule that cannot lose writing |
+| 2026-12-22 | Keep both versions of a clash, as two chats | Owner's requirement; see the [design](./lan-sync-design.md) |
+| 2026-12-22 | Version history per chat instead of revision pairs | Revision pairs lost messages in the simulation |
 | 2026-12-22 | Recommend story features in Chat Mode | Work Mode removes RP controls |
 
 Related: [session management](./session-management.md), [backup boundaries](./data-backup.md), [mobile Work Mode](./mobile-work-mode.md), [chat and work modes](./chat-work-mode-split.md).
