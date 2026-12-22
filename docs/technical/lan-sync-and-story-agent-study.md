@@ -82,7 +82,7 @@ Chat Mode keeps the RP editing features but gets no MCP or skills (`tools-builde
 
 ### Proposed order
 
-1. **Character card import** (V2 and V3; PNG and JSON), mapped to Copilots.
+1. **Character card import** (V2 and V3; PNG and JSON), mapped to Copilots. Built, with step 2: [character cards and lorebooks](./character-cards-and-lore.md).
 2. **Lorebook.** Entries fire on keywords in recent messages, within a token budget. No extra model call, and it works with models that have no tool support.
 3. **Scene summaries** saved as editable lorebook entries.
 4. **Story state** (time, place, who is present, relationships, open threads), updated after each reply by a cheap model. Stored per message so branches stay correct.

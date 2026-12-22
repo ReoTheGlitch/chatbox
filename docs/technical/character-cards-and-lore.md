@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: being built. Steps 1 and 2 of the story features in the [study](./lan-sync-and-story-agent-study.md).
+> Status: built and tested with the real PC app and an Android emulator, not yet on a phone. Steps 1 and 2 of the story features in the [study](./lan-sync-and-story-agent-study.md).
 
 A character card (SillyTavern, Chub, RisuAI and others) becomes a copilot. A chat started with it opens with the character's greeting, and lore entries are added to a request when their keywords come up.
 
@@ -106,3 +106,21 @@ Known limits:
 - Work Mode cuts a copilot's prompt at 40,000 characters.
 - Another greeting can only be chosen before the chat starts.
 - The translations were written by an agent and not checked by native speakers.
+
+## Tested with the real apps
+
+Production PC app on Linux and the debug APK in an Android 14 emulator, with an invented card and a stand-in model server that records each request.
+
+| Case | Result |
+|---|---|
+| Import a PNG card on the PC and on the phone | Preview is right, picture links in the card are not fetched |
+| Start with the second greeting and a user name | Greeting reaches the model as the character's message, names filled in |
+| A keyword comes up | Its entry is in the request, once; the always-on entry is in the system prompt |
+| Entry edited on the PC | In the next request |
+| New app installed over the old one, then synced | Chats and pairing kept; the story and its lore arrive on the phone |
+| Reply on the phone | The request holds the lore edited on the PC |
+| The same entry changed on both devices | Two chats on both devices, each with its own lore |
+
+A chat whose settings are open is not synced until they are closed.
+
+Not tested: real downloaded cards, a real model, a phone, Work Mode with a story in the real apps, large lorebooks on a phone.
