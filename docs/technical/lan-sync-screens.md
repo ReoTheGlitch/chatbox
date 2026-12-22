@@ -51,7 +51,7 @@ The automatic switch, "removed by the PC", deletions the user kept, and titles o
 
 ## End-to-end test
 
-This run was made before pictures and files were synced; they have not been tried on the built apps. The production build of the PC app and the debug APK in an Android 14 emulator, driven through their real screens, with invented chats and a local stand-in for the AI server. Contents were compared in both databases, not by title.
+This run was made before pictures and files were synced; their own run is in [pictures and files](./lan-sync-attachments.md). The production build of the PC app and the debug APK in an Android 14 emulator, driven through their real screens, with invented chats and a local stand-in for the AI server. Contents were compared in both databases, not by title.
 
 | Case | Result |
 |---|---|

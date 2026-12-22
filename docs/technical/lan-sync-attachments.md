@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: built into the engine and the app; not yet tried on real devices. Part of the [LAN sync design](./lan-sync-design.md).
+> Status: built, and tested with the real PC app and an Android emulator, not yet on a phone. Part of the [LAN sync design](./lan-sync-design.md).
 
 A chat refers to its pictures and files by storage key. The content is one string per key (a data URL or text) outside the chat. Sync sends the strings in pieces over the [existing connection](./lan-sync-connection.md), then the chat.
 
@@ -86,3 +86,18 @@ A transfer that breaks off starts that file again; finished files are kept. The 
 The engine tests use an in-memory port (`engine.files.test.ts` and the simulation, see [engine](./lan-sync-engine.md)). `blob-store.test.ts` covers the app's port on a fake platform, and `lan-sync-end-to-end.test.ts` joins both ends with the real port over in-memory storage.
 
 Not tested: real devices and files on disk, files near the size limit, memory use on a phone, and damage on real storage.
+
+## Tested with the real apps
+
+Production PC app on Linux and the debug APK in an Android 14 emulator. The contents of every file were compared on both devices.
+
+| Case | Result |
+|---|---|
+| Chat with a 2.7 MB picture and a text file, PC to phone | Both arrive, the picture is shown |
+| PC app killed after 5 of 10 pictures (27 MB) | The chat is not on the phone, the 5 pictures are kept; the next sync fetches only the other 5 |
+| Picture and file added on the phone, automatic sync | On the PC and shown there, each stored once |
+| Different pictures added to one chat on both devices | Two chats on both devices, each with its own picture |
+
+All 8 messages with attachments were identical at the end. The emulator moved about 0.2 MB a second; it is far slower than a phone, so this says nothing about real speed.
+
+Not tested: a real phone or Wi-Fi, a file near the size limit, memory use on a phone, and damaged or lost files in the real apps (tests only).

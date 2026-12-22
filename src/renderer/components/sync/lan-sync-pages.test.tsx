@@ -223,6 +223,14 @@ describe('sync page on the phone', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
+  test('hides the problem of the last sync while a new one runs', () => {
+    client({ paired: true, problem: 'unreachable' })
+    draw(<LanSyncPage />)
+    expect(screen.queryByTestId(TestId.sync.problem)).toBeTruthy()
+    act(() => client({ paired: true, running: true, problem: 'unreachable' }))
+    expect(screen.queryByTestId(TestId.sync.problem)).toBeNull()
+  })
+
   test('says that the PC removed this phone, and offers pairing again', () => {
     client({ paired: true, revoked: true })
     draw(<LanSyncPage />)

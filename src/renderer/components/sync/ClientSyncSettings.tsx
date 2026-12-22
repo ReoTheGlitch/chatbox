@@ -24,7 +24,8 @@ export function ClientSyncSettings() {
     if (confirmed === true) await getLanSyncClient()?.unpair()
   }
 
-  const problem = client.revoked ? 'unpaired' : client.problem
+  // While a sync runs, the outcome of the one before it would read as this one's.
+  const problem = client.revoked ? 'unpaired' : client.running ? null : client.problem
   const heldCount = client.held ? client.held.here.length + client.held.there.length : 0
 
   return (
