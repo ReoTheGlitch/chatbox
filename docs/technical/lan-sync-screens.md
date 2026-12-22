@@ -14,7 +14,7 @@ The page exists on the PC and on Android. The web version, iOS and HarmonyOS hav
 
 ## When the phone syncs
 
-- At app start, on return to the app, and 4 seconds after the last change to a chat. "Sync now" does it at once.
+- At app start, on return to the app, and 4 seconds after the last change to a chat or character. "Sync now" does it at once.
 - After a failure it tries again after 30 seconds, 2, 5 and then every 15 minutes, without a message. The page shows what went wrong.
 - A finished sync that skipped a chat because a picture or file did not arrive is repeated with the same delays. A change on the phone does not wait for them.
 - In the background no new request is sent. A chat being written is finished.
@@ -35,6 +35,19 @@ If a sync would delete many chats (limits in [sync engine](./lan-sync-engine.md)
 
 - A chat changed on both devices becomes two chats. The second one has a label in the chat list; its title is unchanged.
 - "Earlier versions" on the same page lists what sync replaced or deleted on this device. Restoring makes a new chat with new IDs and changes nothing else. The preview shows text only, without reply branches.
+
+## Characters
+
+Rules: [syncing characters](./lan-sync-characters.md).
+
+- The result counts characters on their own lines and names the skipped ones. "Everything was up to date." needs nothing from either kind.
+- The deletion question lists chats and characters apart under each side.
+- "Earlier versions" has a list for each kind; one failing to load leaves the other. A character is previewed as plain text (name, prompt, description, greetings, lorebook entries): no links and no pictures. "Restore as new character" opens My Copilots.
+- In My Copilots (list, search results, details) the second character of a clash has the label "From phone".
+- The edit form of an existing character holds it: sync skips it, and if sync wrote it since the form was opened, saving is refused and the typed text stays. The details view holds nothing.
+- Not covered by that check: Pin, Unpin and "Add" save from what the card shows, so a click at the very moment sync writes the same character could put old values back.
+
+Tested with component tests in jsdom, desktop and phone layout, with sync and storage mocked. Not tested: these screens in the real app, on a device or with a real sync, and the translations by native speakers.
 
 ## Settings kept on the device
 

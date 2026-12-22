@@ -8,7 +8,10 @@ import { CONTENT_FINGERPRINT_VERSION } from '../content-fingerprint'
 import { parseVersionRecord, VERSION_RECORD_LIMITS, type VersionRecord } from '../version-record'
 import { BLOB_HASH_PATTERN, type SyncBlobKind } from './blobs'
 
-export const SYNC_PROTOCOL = 3
+export const SYNC_PROTOCOL = 4
+
+/** What a `heads`, `record` or `chat` message is about. Chats keep their field names for both. */
+export type SyncKind = 'chat' | 'character'
 
 /** Hashes in one `blobs` request. */
 export const MAX_BLOB_HASHES = 1_000
@@ -110,20 +113,22 @@ export interface SyncChatPayload {
 }
 
 export type SyncRequest =
-  | { type: 'heads' }
+  | { type: 'heads'; kind: SyncKind }
   /** The full record of one chat, to tell whether a deletion would really be applied. */
-  | { type: 'record'; chatId: string }
-  | { type: 'chat'; chatId: string; allowDelete: boolean; mine: SyncChatPayload | null }
+  | { type: 'record'; kind: SyncKind; chatId: string }
+  | { type: 'chat'; kind: SyncKind; chatId: string; allowDelete: boolean; mine: SyncChatPayload | null }
   /** Which of these files does the PC lack? */
   | { type: 'blobs'; hashes: string[] }
   | { type: 'blob-put'; hash: string; kind: SyncBlobKind; total: number; offset: number; data: string }
   | { type: 'blob-get'; hash: string; offset: number }
 
 export type SyncResponse =
-  | { type: 'heads'; chats: SyncHead[]; skipped: SyncSkip[] }
-  | { type: 'record'; chatId: string; record: VersionRecord | null; skipped: SyncSkip[] }
+  /** `unsupported`: the PC has no store for this kind, so there is nothing to send it. */
+  | { type: 'heads'; kind: SyncKind; chats: SyncHead[]; skipped: SyncSkip[]; unsupported?: true }
+  | { type: 'record'; kind: SyncKind; chatId: string; record: VersionRecord | null; skipped: SyncSkip[] }
   | {
       type: 'chat'
+      kind: SyncKind
       chatId: string
       /** Conflict copies first: apply in this order. */
       chats: SyncChatPayload[]
@@ -176,12 +181,15 @@ const piece = z.string().max(MAX_PIECE_CHARS)
 
 const version = { protocol: z.literal(SYNC_PROTOCOL), fingerprint: z.literal(CONTENT_FINGERPRINT_VERSION) }
 
+const kind = z.enum(['chat', 'character'])
+
 const requestSchema = z.discriminatedUnion('type', [
-  z.strictObject({ ...version, type: z.literal('heads') }),
-  z.strictObject({ ...version, type: z.literal('record'), chatId }),
+  z.strictObject({ ...version, type: z.literal('heads'), kind }),
+  z.strictObject({ ...version, type: z.literal('record'), kind, chatId }),
   z.strictObject({
     ...version,
     type: z.literal('chat'),
+    kind,
     chatId,
     allowDelete: z.boolean(),
     mine: payload.nullable(),
@@ -206,6 +214,8 @@ function responseSchema(limits: SyncLimits) {
     z.strictObject({
       ...version,
       type: z.literal('heads'),
+      kind,
+      unsupported: z.literal(true).optional(),
       chats: z
         .array(
           z.strictObject({
@@ -218,10 +228,11 @@ function responseSchema(limits: SyncLimits) {
         .refine((chats) => new Set(chats.map((chat) => chat.chatId)).size === chats.length, 'duplicate chat id'),
       skipped,
     }),
-    z.strictObject({ ...version, type: z.literal('record'), chatId, record: versionRecord.nullable(), skipped }),
+    z.strictObject({ ...version, type: z.literal('record'), kind, chatId, record: versionRecord.nullable(), skipped }),
     z.strictObject({
       ...version,
       type: z.literal('chat'),
+      kind,
       chatId,
       chats: z.array(payload).max(16),
       changed: ids,

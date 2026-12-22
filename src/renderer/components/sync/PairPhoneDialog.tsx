@@ -81,7 +81,7 @@ export function PairPhoneDialog({ onClose }: { onClose: () => void }) {
               {copied ? t('Copied') : t('Copy')}
             </Button>
             <Text size="xs" c="chatbox-tertiary">
-              {t('The code gives access to your chats. Do not send it to anyone else.')}
+              {t('The code gives access to your chats and characters. Do not send it to anyone else.')}
             </Text>
           </>
         ) : pairing ? (

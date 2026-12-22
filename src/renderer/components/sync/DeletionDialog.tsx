@@ -7,21 +7,44 @@ import { AdaptiveModal } from '@/components/common/AdaptiveModal'
 import { getLanSyncClient } from '@/sync/lan-sync'
 import { type HeldChat, useLanSyncStore } from '@/sync/lan-sync-store'
 
-function HeldList({ title, chats }: { title: string; chats: HeldChat[] }) {
+function HeldList({ title, items }: { title: string; items: HeldChat[] }) {
   const { t } = useTranslation()
-  if (!chats.length) return null
+  if (!items.length) return null
+  const groups = [
+    {
+      kind: 'chat',
+      label: t('Chats'),
+      unnamed: t('A chat whose title is not known any more'),
+    },
+    {
+      kind: 'character',
+      label: t('Characters'),
+      unnamed: t('A character whose name is not known any more'),
+    },
+  ] as const
   return (
     <div>
       <Text size="sm" fw={600}>
         {title}
       </Text>
-      <ul className="m-0 ps-5 max-h-40 overflow-y-auto">
-        {chats.map((chat) => (
-          <li key={chat.chatId}>
-            <Text size="sm">{chat.name ?? t('A chat whose title is not known any more')}</Text>
-          </li>
-        ))}
-      </ul>
+      {groups.map(({ kind, label, unnamed }) => {
+        const group = items.filter((item) => item.kind === kind)
+        if (!group.length) return null
+        return (
+          <div key={kind}>
+            <Text size="xs" c="chatbox-secondary" mt={4}>
+              {label}
+            </Text>
+            <ul className="m-0 ps-5 max-h-40 overflow-y-auto" aria-label={`${title} ${label}`}>
+              {group.map((item) => (
+                <li key={item.chatId}>
+                  <Text size="sm">{item.name ?? unnamed}</Text>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -43,20 +66,18 @@ export const DeletionDialog = NiceModal.create(() => {
   }
   const apply = () => {
     void modal.hide()
-    const shown = [...(held?.here ?? []), ...(held?.there ?? [])].map((chat) => chat.chatId)
+    const shown = [...(held?.here ?? []), ...(held?.there ?? [])]
     void getLanSyncClient()?.applyDeletions(shown)
   }
 
   return (
-    <AdaptiveModal opened={modal.visible} onClose={keep} title={t('Delete many chats?')} centered>
+    <AdaptiveModal opened={modal.visible} onClose={keep} title={t('Delete all of these?')} centered>
       <div className="flex flex-col gap-3" data-testid={TestId.sync.deletionDialog}>
         <Text size="sm">
-          {t(
-            'Sync would delete more chats than usual. Nothing has been deleted yet. Check the list before you decide.'
-          )}
+          {t('Sync would delete more than usual. Nothing has been deleted yet. Check the list before you decide.')}
         </Text>
-        <HeldList title={t('Would be deleted on this phone:')} chats={held?.here ?? []} />
-        <HeldList title={t('Would be deleted on the computer:')} chats={held?.there ?? []} />
+        <HeldList title={t('Would be deleted on this phone:')} items={held?.here ?? []} />
+        <HeldList title={t('Would be deleted on the computer:')} items={held?.there ?? []} />
       </div>
       <AdaptiveModal.Actions>
         <Button variant="light" color="chatbox-gray" data-testid={TestId.sync.deletionKeep} onClick={keep}>

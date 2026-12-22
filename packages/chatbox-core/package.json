@@ -33,6 +33,7 @@
     "./ports/testing/session-row-fixtures": "./src/ports/testing/session-row-fixtures.ts",
     "./ports/testing/session-row-store-contract": "./src/ports/testing/session-row-store-contract.ts",
     "./ports/testing/session-sync-store-contract": "./src/ports/testing/session-sync-store-contract.ts",
+    "./sync/character-content": "./src/sync/character-content.ts",
     "./sync/clash-plan": "./src/sync/clash-plan.ts",
     "./sync/engine": "./src/sync/engine/index.ts",
     "./sync/version-record": "./src/sync/version-record.ts",

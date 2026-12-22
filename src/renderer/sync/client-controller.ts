@@ -6,15 +6,18 @@
 import type { SessionEventBus } from '@chatbox/core/application/session'
 import type { SyncClient, SyncProgress, SyncResult, SyncSend } from '@chatbox/core/sync/engine'
 import type { AndroidLanSyncPlugin, LanSyncErrorCode } from '@/platform/android_lan_sync'
+import type { CharacterChangeListener } from '@/stores/memoryRuntime'
 import type {
   HeldChat,
   HeldDeletions,
   LanSyncClientState,
   LanSyncStore,
   PairProblem,
+  SyncCounts,
   SyncProblem,
   SyncSummary,
 } from './lan-sync-store'
+import { copilotEditorId } from './open-editors'
 import type { LanSyncPrefsStore } from './prefs'
 
 export const CHANGE_DEBOUNCE_MS = 4_000
@@ -29,6 +32,10 @@ export interface LanSyncClientControllerOptions {
   createClient: () => Promise<SyncClient>
   /** The title of a chat on this phone, or null. */
   chatName: (chatId: string) => Promise<string | null>
+  /** The name of a character on this phone, or null. */
+  characterName?: (characterId: string) => Promise<string | null>
+  /** Changes the user made to the characters; what sync writes is not reported. */
+  characterChanges?: { subscribe(listener: CharacterChangeListener): () => void }
   events: Pick<SessionEventBus, 'subscribe'>
   lifecycle: { isActive(): boolean; subscribe(listener: (active: boolean) => void): () => void }
   deviceName: () => Promise<string>
@@ -51,7 +58,7 @@ export interface LanSyncClientController {
   unpair(): Promise<void>
   setAutoSync(on: boolean): void
   /** Applies exactly the deletions that were shown. */
-  applyDeletions(chatIds: readonly string[]): Promise<void>
+  applyDeletions(shown: readonly HeldChat[]): Promise<void>
   keepDeletions(): void
   reviewDeletions(): void
 }
@@ -73,6 +80,14 @@ const PAIR_PROBLEMS: readonly PairProblem[] = [
   'WRONG_CERTIFICATE',
   'CAMERA_DENIED',
 ]
+
+/** How a chat or a character is named in the settings of this device, which hold both. */
+const prefKey = ({ kind, chatId }: Pick<HeldChat, 'kind' | 'chatId'>): string =>
+  kind === 'character' ? copilotEditorId(chatId) : chatId
+
+type Confirmed = Record<HeldChat['kind'], readonly string[]>
+
+const nothingConfirmed: Confirmed = { chat: [], character: [] }
 
 const pairProblem = (error: unknown): PairProblem => {
   const code = (error as { code?: unknown } | null)?.code
@@ -162,10 +177,10 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
       dirty = true
       return
     }
-    void run([])
+    void run(nothingConfirmed)
   }
 
-  async function run(confirmed: readonly string[]): Promise<void> {
+  async function run(confirmed: Confirmed): Promise<void> {
     while (running) await running
     if (!state().paired) return
     clearTimers()
@@ -185,7 +200,7 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
     await current
   }
 
-  async function once(confirmed: readonly string[], generation: number): Promise<void> {
+  async function once(confirmed: Confirmed, generation: number): Promise<void> {
     // Cast: it is set inside `send`, which the compiler does not follow.
     let problem = null as SyncProblem | null
     let interrupted = false
@@ -220,7 +235,8 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
 
     client ??= options.createClient()
     const result = await (await client).sync(send, {
-      confirmedDeletions: confirmed,
+      confirmedDeletions: confirmed.chat,
+      confirmedCharacterDeletions: confirmed.character,
       onProgress: (progress) => {
         if (generation === pairingGeneration) reportProgress(progress)
       },
@@ -250,7 +266,8 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
     if (!problem) {
       failures = 0
       // A file that did not arrive: nothing on this phone will change, so ask again later.
-      if (!result.skipped.some((skip) => skip.reason === 'attachments')) fileFailures = 0
+      const skipped = [...result.skipped, ...result.characters.skipped]
+      if (!skipped.some((skip) => skip.reason === 'attachments')) fileFailures = 0
       else if (automaticAllowed()) {
         fileRetry = setTimeout(() => {
           fileRetry = undefined
@@ -273,31 +290,46 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
   const delayAfter = (count: number) => retryDelays[Math.min(count, retryDelays.length - 1)]
 
   const changedSomething = (result: SyncResult) =>
-    result.received.length + result.sent.length + result.deletedHere.length + result.deletedThere.length > 0
+    [result, result.characters].some(
+      (part) => part.received.length + part.sent.length + part.deletedHere.length + part.deletedThere.length > 0
+    )
 
-  async function summarise(result: SyncResult): Promise<SyncSummary> {
+  async function counts(kind: HeldChat['kind'], part: SyncResult | SyncResult['characters']): Promise<SyncCounts> {
     const skipped = await Promise.all(
-      result.skipped.map(async (skip) => ({ ...skip, name: await knownName(skip.chatId) }))
+      part.skipped.map(async (skip) => ({ ...skip, name: await knownName(kind, skip.chatId) }))
     )
     return {
-      at: now(),
-      received: result.received.length,
-      sent: result.sent.length,
-      copies: result.copies.length,
-      deletedHere: result.deletedHere.length,
-      deletedThere: result.deletedThere.length,
+      received: part.received.length,
+      sent: part.sent.length,
+      copies: part.copies.length,
+      deletedHere: part.deletedHere.length,
+      deletedThere: part.deletedThere.length,
       skipped,
     }
   }
 
-  async function knownName(chatId: string): Promise<string | null> {
-    return (await options.chatName(chatId)) ?? new Map(prefs.read().deletedNames).get(chatId) ?? null
+  async function summarise(result: SyncResult): Promise<SyncSummary> {
+    return {
+      at: now(),
+      ...(await counts('chat', result)),
+      characters: await counts('character', result.characters),
+    }
   }
 
-  /** The PC's title of a chat already deleted here. Asking changes nothing there. */
-  async function nameFromPc(chatId: string, send: SyncSend, version: object): Promise<string | null> {
+  async function knownName(kind: HeldChat['kind'], chatId: string): Promise<string | null> {
+    const here = kind === 'chat' ? options.chatName(chatId) : options.characterName?.(chatId)
+    return (await here) ?? new Map(prefs.read().deletedNames).get(prefKey({ kind, chatId })) ?? null
+  }
+
+  /** The PC's title of a chat or name of a character already deleted here. Asking changes nothing there. */
+  async function nameFromPc(
+    kind: HeldChat['kind'],
+    chatId: string,
+    send: SyncSend,
+    version: object
+  ): Promise<string | null> {
     try {
-      const answer = (await send({ ...version, type: 'chat', chatId, allowDelete: false, mine: null })) as {
+      const answer = (await send({ ...version, type: 'chat', kind, chatId, allowDelete: false, mine: null })) as {
         chats?: { chatId?: unknown; content?: { name?: unknown } | null }[]
       }
       const name = answer.chats?.find((chat) => chat.chatId === chatId)?.content?.name
@@ -308,30 +340,36 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
   }
 
   async function holdDeletions(result: SyncResult, send: SyncSend, version: () => object): Promise<void> {
-    const held = result.needsConfirmation
-    if (!held) {
+    const complete = result.status === 'complete'
+    const waiting = { chat: result.needsConfirmation, character: result.characters.needsConfirmation }
+    if (!waiting.chat && !waiting.character) {
       // Only a complete run proves that nothing is waiting any more.
-      if (result.status === 'complete') {
+      if (complete) {
         prefs.write({ kept: { here: [], there: [] } })
         update({ held: null, asking: false })
       }
       return
     }
-    const known = new Map(
-      [...(state().held?.here ?? []), ...(state().held?.there ?? [])].map((chat) => [chat.chatId, chat.name])
-    )
+    const before = state().held
+    const known = new Map([...(before?.here ?? []), ...(before?.there ?? [])].map((chat) => [prefKey(chat), chat.name]))
     let asked = 0
-    const named = async (chatId: string): Promise<HeldChat> => {
-      let name = known.get(chatId) ?? (await knownName(chatId))
-      if (name === null && asked++ < MAX_TITLES_FROM_PC) name = await nameFromPc(chatId, send, version())
-      return { chatId, name }
+    const named = async (kind: HeldChat['kind'], chatId: string): Promise<HeldChat> => {
+      let name = known.get(prefKey({ kind, chatId })) ?? (await knownName(kind, chatId))
+      if (name === null && asked++ < MAX_TITLES_FROM_PC) name = await nameFromPc(kind, chatId, send, version())
+      return { kind, chatId, name }
     }
     const list: HeldDeletions = { here: [], there: [] }
-    for (const chatId of held.here) list.here.push(await named(chatId))
-    for (const chatId of held.there) list.there.push(await named(chatId))
+    for (const kind of ['chat', 'character'] as const) {
+      for (const side of ['here', 'there'] as const) {
+        const held = waiting[kind]
+        if (held) for (const chatId of held[side]) list[side].push(await named(kind, chatId))
+        // A run cut short may not have looked at this kind: what was held stays.
+        else if (!complete) list[side].push(...(before?.[side].filter((chat) => chat.kind === kind) ?? []))
+      }
+    }
     const { kept } = prefs.read()
     const decided = new Set([...kept.here, ...kept.there])
-    const open = [...held.here, ...held.there].some((chatId) => !decided.has(chatId))
+    const open = [...list.here, ...list.there].some((chat) => !decided.has(prefKey(chat)))
     update({ held: list, asking: open })
   }
 
@@ -381,6 +419,10 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
             changed()
           }
         }),
+        options.characterChanges?.subscribe((removed) => {
+          if (removed) prefs.rememberDeletedName(copilotEditorId(removed.id), removed.name)
+          changed()
+        }) ?? (() => {}),
       ]
       await loadPairing()
       automatic()
@@ -396,7 +438,7 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
       // A manual run asks again about deletions that were kept.
       prefs.write({ kept: { here: [], there: [] } })
       if (running) return running
-      await run([])
+      await run(nothingConfirmed)
     },
     notifyChange: changed,
     async scan() {
@@ -423,7 +465,7 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
       // Pairing turns automatic sync on again.
       prefs.write({ auto: true })
       update({ autoSync: true })
-      void run([])
+      void run(nothingConfirmed)
       return true
     },
     async unpair() {
@@ -438,16 +480,17 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
       if (on) automatic()
       else clearTimers()
     },
-    async applyDeletions(chatIds) {
+    async applyDeletions(shown) {
       update({ asking: false })
       prefs.write({ kept: { here: [], there: [] } })
-      await run(chatIds)
+      const ids = (kind: HeldChat['kind']) => shown.filter((chat) => chat.kind === kind).map((chat) => chat.chatId)
+      await run({ chat: ids('chat'), character: ids('character') })
     },
     keepDeletions() {
       const held = state().held
       if (held) {
         prefs.write({
-          kept: { here: held.here.map((chat) => chat.chatId), there: held.there.map((chat) => chat.chatId) },
+          kept: { here: held.here.map(prefKey), there: held.there.map(prefKey) },
         })
       }
       update({ asking: false })

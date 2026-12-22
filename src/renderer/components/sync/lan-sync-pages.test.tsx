@@ -32,6 +32,13 @@ const mocks = vi.hoisted(() => ({
   sync: { listRecovery: vi.fn(), readRecovery: vi.fn(), deleteRecovery: vi.fn(async () => {}) },
   restore: vi.fn(async () => 'new-chat'),
   open: vi.fn(),
+  characters: {
+    list: vi.fn(),
+    read: vi.fn(),
+    restore: vi.fn(async () => 'new-character'),
+    remove: vi.fn(async () => {}),
+  },
+  navigate: vi.fn(),
 }))
 
 vi.mock('react-i18next', () => ({
@@ -51,12 +58,23 @@ vi.mock('@/sync/lan-sync', () => ({
   getLanSyncHost: () => mocks.host,
   getLanSyncClient: () => mocks.client,
   restoreEarlierVersion: mocks.restore,
+  listCharacterRecovery: mocks.characters.list,
+  readCharacterRecovery: mocks.characters.read,
+  restoreCharacter: mocks.characters.restore,
+  deleteCharacterRecovery: mocks.characters.remove,
 }))
+vi.mock('@/navigation', () => ({ navigateToDynamicPath: mocks.navigate }))
 vi.mock('@/platform', () => ({ default: { getSessionSyncStore: () => mocks.sync } }))
 vi.mock('@/stores/session/crud', () => ({ switchCurrentSession: mocks.open }))
 vi.mock('@/packages/navigator', () => ({ copyToClipboard: vi.fn() }))
 
-import { initialClientState, type LanSyncClientState, lanSyncStore } from '@/sync/lan-sync-store'
+import {
+  type HeldDeletions,
+  initialClientState,
+  type LanSyncClientState,
+  lanSyncStore,
+  type SyncSummary,
+} from '@/sync/lan-sync-store'
 import { CopyLabel } from './CopyLabel'
 import { DeletionDialog } from './DeletionDialog'
 import { LanSyncPage } from './LanSyncPage'
@@ -70,6 +88,8 @@ const hostState = {
 }
 const client = (patch: Partial<LanSyncClientState>) =>
   lanSyncStore.setState({ role: 'client', client: { ...initialClientState, ...patch } })
+const counts = { received: 0, sent: 0, copies: 0, deletedHere: 0, deletedThere: 0, skipped: [] }
+const summary = (patch: Partial<SyncSummary> = {}): SyncSummary => ({ at: 0, ...counts, characters: counts, ...patch })
 const draw = (node: ReactNode) => render(<MantineProvider>{node}</MantineProvider>)
 
 beforeEach(() => {
@@ -183,15 +203,13 @@ describe('sync page on the phone', () => {
     client({
       paired: true,
       hostName: 'Test PC',
-      lastSync: {
-        at: 0,
+      lastSync: summary({
         received: 2,
         sent: 1,
         copies: 1,
-        deletedHere: 0,
         deletedThere: 3,
         skipped: [{ chatId: 'a', name: 'Holiday', side: 'pc', reason: 'attachments' }],
-      },
+      }),
     })
     draw(<LanSyncPage />)
     expect(screen.getByText('Connected to Test PC')).toBeTruthy()
@@ -250,17 +268,84 @@ describe('sync page on the phone', () => {
     expect(screen.getByTestId(TestId.sync.problem).textContent).toContain(text)
   })
 
-  test('lists held deletions by title and side, and passes on either choice', () => {
-    const held = { here: [{ chatId: 'a', name: 'Recipes' }], there: [{ chatId: 'b', name: null }] }
+  test('counts characters on their own lines and names the skipped ones', () => {
+    client({
+      paired: true,
+      lastSync: summary({
+        characters: {
+          received: 1,
+          sent: 2,
+          copies: 3,
+          deletedHere: 4,
+          deletedThere: 5,
+          skipped: [
+            { chatId: 'x', name: 'Mira', side: 'phone', reason: 'busy:editing' },
+            { chatId: 'y', name: null, side: 'pc', reason: 'attachments' },
+          ],
+        },
+      }),
+    })
+    draw(<LanSyncPage />)
+    const result = screen.getByTestId(TestId.sync.result).textContent
+    for (const line of [
+      'Characters received from the computer: 1',
+      'Characters sent to the computer: 2',
+      'Characters changed on both, kept twice: 3',
+      'Characters deleted on this phone: 4',
+      'Characters deleted on the computer: 5',
+      'Skipped characters: 2',
+      'Mira: it is being edited',
+      'A character that is not on this phone: a picture or file did not arrive',
+    ]) {
+      expect(result).toContain(line)
+    }
+    expect(result).not.toContain('up to date')
+    expect(result).not.toContain('Skipped: ')
+  })
+
+  test.each([
+    ['nothing happened', {}, true],
+    ['only a character arrived', { characters: { ...counts, received: 1 } }, false],
+    ['only a chat arrived', { received: 1 }, false],
+  ] as const)('says everything was up to date only when %s', (_, patch, upToDate) => {
+    client({ paired: true, lastSync: summary(patch) })
+    draw(<LanSyncPage />)
+    expect(screen.queryByText('Everything was up to date.') !== null).toBe(upToDate)
+  })
+
+  test('lists held deletions by side and kind, and passes on either choice', () => {
+    const held: HeldDeletions = {
+      here: [
+        { kind: 'chat', chatId: 'a', name: 'Recipes' },
+        { kind: 'character', chatId: 'c', name: 'Mira' },
+      ],
+      there: [
+        { kind: 'chat', chatId: 'b', name: null },
+        { kind: 'character', chatId: 'd', name: null },
+      ],
+    }
     client({ paired: true, held, asking: true })
     draw(<DeletionDialog id="deletions" />)
-    expect(document.body.textContent).toContain('Would be deleted on this phone:Recipes')
-    expect(document.body.textContent).toContain('Would be deleted on the computer:A chat whose title is not known')
+    const text = document.body.textContent
+    expect(text).toContain('Would be deleted on this phone:ChatsRecipesCharactersMira')
+    expect(text).toContain(
+      'Would be deleted on the computer:ChatsA chat whose title is not known any moreCharactersA character whose name'
+    )
     fireEvent.click(screen.getByTestId(TestId.sync.deletionKeep))
     expect(mocks.client.keepDeletions).toHaveBeenCalled()
     expect(mocks.client.applyDeletions).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTestId(TestId.sync.deletionApply))
-    expect(mocks.client.applyDeletions).toHaveBeenCalledWith(['a', 'b'])
+    expect(mocks.client.applyDeletions).toHaveBeenCalledWith([...held.here, ...held.there])
+  })
+
+  test('asks about characters alone without speaking of chats', () => {
+    client({
+      paired: true,
+      asking: true,
+      held: { here: [{ kind: 'character', chatId: 'c', name: 'Mira' }], there: [] },
+    })
+    draw(<DeletionDialog id="deletions" />)
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/chat/i)
   })
 })
 
@@ -283,6 +368,7 @@ describe('earlier versions', () => {
       { id: 'r1', sessionId: 'c1', name: 'Story', reason: 'take', savedAt: 0 },
     ])
     mocks.sync.readRecovery.mockResolvedValue({ ...record, id: 'r1', name: 'Story' })
+    mocks.characters.list.mockResolvedValue([])
   })
 
   const open = async () => {
@@ -314,6 +400,97 @@ describe('earlier versions', () => {
   })
 })
 
+describe.each([
+  ['desktop', false],
+  ['phone', true],
+])('earlier versions of characters, %s layout', (_, small) => {
+  const copilot = {
+    id: 'k1',
+    name: 'Mira',
+    prompt: '<img src="https://example.test/p.png"> prompt',
+    description: '[link](https://example.test)',
+    avatar: { type: 'url' as const, url: 'https://example.test/a.png' },
+    character: {
+      greetings: ['Hello.', 'Evening.'],
+      lorebook: { entries: [{ id: 'e', keys: ['lamp'], content: 'Old lamp.', enabled: true, order: 1 }] },
+    },
+  }
+  const saved = { id: 'k-r1', copilotId: 'k1', name: 'Mira', reason: 'take' as const, savedAt: 0 }
+
+  beforeEach(() => {
+    mocks.smallScreen.current = small
+    lanSyncStore.setState({ role: 'host', host: hostState })
+    mocks.sync.listRecovery.mockResolvedValue([])
+    mocks.characters.list.mockResolvedValue([saved])
+    mocks.characters.read.mockResolvedValue({ ...saved, copilot })
+  })
+
+  const open = async () => {
+    draw(<LanSyncPage />)
+    await act(async () => void fireEvent.click(screen.getByTestId(TestId.sync.history)))
+    await screen.findByText('Mira')
+  }
+  const press = (id: string) => act(async () => void fireEvent.click(screen.getByTestId(id)))
+
+  test('previews as plain text, without links or pictures', async () => {
+    await open()
+    await press(TestId.sync.historyView)
+    const preview = screen.getByTestId(TestId.sync.historyPreview)
+    for (const text of [
+      'Mira',
+      '<img src="https://example.test/p.png"> prompt',
+      '[link](https://example.test)',
+      'Hello.',
+      'Evening.',
+      'Lorebook: lamp',
+      'Old lamp.',
+    ]) {
+      expect(preview.textContent).toContain(text)
+    }
+    expect(document.querySelector('img,a[href],input,textarea')).toBeNull()
+  })
+
+  test('restores as a new character and opens My Copilots', async () => {
+    await open()
+    expect(screen.getByTestId(TestId.sync.historyRestore).textContent).toBe('Restore as new character')
+    await press(TestId.sync.historyRestore)
+    expect(mocks.characters.restore).toHaveBeenCalledWith('k-r1')
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: '/copilots' })
+  })
+
+  test('stays on the page when restoring fails', async () => {
+    mocks.characters.restore.mockRejectedValueOnce(new Error('invented'))
+    await open()
+    await press(TestId.sync.historyRestore)
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('did not work')
+  })
+
+  test('deletes one only when confirmed', async () => {
+    await open()
+    mocks.confirm.mockResolvedValueOnce(false)
+    await press(TestId.sync.historyDelete)
+    expect(mocks.characters.remove).not.toHaveBeenCalled()
+    await press(TestId.sync.historyDelete)
+    expect(mocks.characters.remove).toHaveBeenCalledWith('k-r1')
+  })
+
+  test.each(['chats', 'characters'])('still shows the other list when the %s do not load', async (broken) => {
+    const list = broken === 'chats' ? mocks.sync.listRecovery : mocks.characters.list
+    list.mockRejectedValue(new Error('invented'))
+    if (broken === 'characters') {
+      mocks.sync.listRecovery.mockResolvedValue([
+        { id: 'r1', sessionId: 'c1', name: 'Story', reason: 'take', savedAt: 0 },
+      ])
+    }
+    draw(<LanSyncPage />)
+    await act(async () => void fireEvent.click(screen.getByTestId(TestId.sync.history)))
+    expect(await screen.findByText(broken === 'chats' ? 'Mira' : 'Story')).toBeTruthy()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByText('Loading...')).toBeNull()
+  })
+})
+
 test('the copy label explains itself on a tap without opening the chat', async () => {
   const row = vi.fn()
   draw(
@@ -326,4 +503,10 @@ test('the copy label explains itself on a tap without opening the chat', async (
   fireEvent.click(label)
   expect(await screen.findByText(/changed on both devices/)).toBeTruthy()
   expect(row).not.toHaveBeenCalled()
+})
+
+test('the copy label of a character speaks of characters', async () => {
+  draw(<CopyLabel kind="character" />)
+  fireEvent.click(screen.getByTestId(TestId.sync.copyLabel))
+  expect(await screen.findByText(/This character was changed/)).toBeTruthy()
 })

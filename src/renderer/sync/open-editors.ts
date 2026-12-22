@@ -4,6 +4,21 @@ import { useCallback, useEffect, useState } from 'react'
 /** This window's editors. A chat listed here is left alone by sync. */
 export const openEditors = new OpenEditorRegistry()
 
+/** The id under which the editor of a character is registered. */
+export const copilotEditorId = (copilotId: string): string => `copilot:${copilotId}`
+
+/** For a save from an editor: checked under the list's lock, where no sync write can follow it. */
+export interface CharacterSaveGuard {
+  changedBySync: () => boolean
+}
+
+export class CharacterChangedBySyncError extends Error {
+  constructor() {
+    super('The character changed through sync')
+    this.name = 'CharacterChangedBySyncError'
+  }
+}
+
 /** Registers an editor of an existing chat for as long as it is open. */
 export function useOpenEditor(sessionId: string, open: boolean): void {
   useEffect(() => (open ? openEditors.register(sessionId) : undefined), [sessionId, open])

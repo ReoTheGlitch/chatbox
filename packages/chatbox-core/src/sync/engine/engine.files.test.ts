@@ -609,7 +609,13 @@ describe('hostile file messages', () => {
     const send = (key: string) => {
       const content = chat('x', [picture('x1', key)])
       const record = { format: 1, heads: ['evil'], history: [], hash: `v1:${sha('unused')}`, merged: [] }
-      return ask(pc, { type: 'chat', chatId: 'x', allowDelete: true, mine: { chatId: 'x', record, content } })
+      return ask(pc, {
+        type: 'chat',
+        kind: 'chat',
+        chatId: 'x',
+        allowDelete: true,
+        mine: { chatId: 'x', record, content },
+      })
     }
     for (const key of ['picture:theirs', 'file:sync:abc', '../etc/invented']) {
       expect(await send(key)).toMatchObject({ skipped: [{ reason: 'invalid-content' }] })
@@ -640,7 +646,7 @@ describe('hostile file messages', () => {
     const hash = fingerprintSessionContent(content, () => sha('never sent'))
     const record = { format: 1, heads: ['other'], history: [], hash: hash.ok ? hash.fingerprint : '', merged: [] }
     const mine = { chatId: 'a', record, content }
-    expect(await ask(pc, { type: 'chat', chatId: 'a', allowDelete: true, mine })).toMatchObject({
+    expect(await ask(pc, { type: 'chat', kind: 'chat', chatId: 'a', allowDelete: true, mine })).toMatchObject({
       skipped: [{ reason: 'attachments' }],
     })
     // Not even the PC's own version of it.

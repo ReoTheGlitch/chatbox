@@ -54,6 +54,7 @@ export type {
   SessionStructureResult,
   SessionThreadOperation,
 } from './session-structure-command'
+export * from './copilot-sync-store'
 export * from './session-sync-store'
 export * from './session-text-tokens'
 

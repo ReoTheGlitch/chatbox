@@ -1,7 +1,7 @@
 /**
  * Sync settings of this device only. They are kept in localStorage, which is neither synced nor part of
  * a backup. They hold ids, a switch and titles of chats deleted here (to name them in the question about
- * many deletions).
+ * many deletions). A character is listed as `copilot:<id>`, a chat by its bare id.
  */
 const KEY = 'chatbox-lan-sync'
 const MAX_DELETED_NAMES = 500

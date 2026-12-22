@@ -1,3 +1,4 @@
+import { MY_COPILOTS_STORAGE_KEY } from '@chatbox/core/application/copilots'
 import { SessionRowMigration, SessionRowWriteQueue } from '@chatbox/core/application/session'
 import { type BackupExportFormat, type BackupExportResult, exportBackupStream } from '@chatbox/core/backup-export'
 import {
@@ -45,7 +46,12 @@ import {
 } from '@/analytics/deepseek-import'
 import platform from '@/platform'
 import { IndexedDBBackupWorkspace } from '@/storage/BackupWorkspace'
-import { reloadCopilotDefinitions, rendererMemoryService } from '@/stores/memoryRuntime'
+import {
+  notifyCharacterChange,
+  reloadCopilotDefinitions,
+  rendererMemoryService,
+  replaceMyCopilotsForImport,
+} from '@/stores/memoryRuntime'
 import { rendererApplication } from './renderer-application'
 
 export interface RendererBackupSnapshot {
@@ -279,14 +285,17 @@ class RendererBackupService {
           ...options,
           storage: {
             ...options.storage,
-            set: (key, value) =>
-              key === 'settings'
-                ? commitBackupSettings(value, {
-                    settings: rendererApplication.settings,
-                    write: (encoded) => options.storage.set(key, encoded),
-                    isDesktopLike: platform.isDesktopLike,
-                  })
-                : options.storage.set(key, value),
+            set: (key, value) => {
+              if (key === 'settings')
+                return commitBackupSettings(value, {
+                  settings: rendererApplication.settings,
+                  write: (encoded) => options.storage.set(key, encoded),
+                  isDesktopLike: platform.isDesktopLike,
+                })
+              if (key === MY_COPILOTS_STORAGE_KEY)
+                return replaceMyCopilotsForImport(value, () => options.storage.set(key, value))
+              return options.storage.set(key, value)
+            },
           },
         }),
         signal,
@@ -433,6 +442,8 @@ class RendererBackupService {
         const imported = result ?? partial
         if (imported && refreshes.some((refresh) => refresh.status === 'rejected')) imported.refreshPending = true
         void rendererApplication.queryClient.resetQueries().catch(() => {})
+        // So that the phone syncs what was imported.
+        if (operation === 'import') notifyCharacterChange()
       }
       if (failure !== undefined) throw failure
       if (!result) throw new Error('Backup operation did not complete')

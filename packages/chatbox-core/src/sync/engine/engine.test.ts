@@ -472,6 +472,7 @@ describe('hostile messages', () => {
   function send(pc: Device, session: unknown, hash: string, chatId = 'x') {
     const request = envelope({
       type: 'chat',
+      kind: 'chat',
       chatId,
       allowDelete: true,
       mine: { chatId, record: record(hash), content: session },
@@ -482,13 +483,29 @@ describe('hostile messages', () => {
   it('refuses requests of the wrong shape or version', async () => {
     const pc = new Device('pc')
     const handle = (request: unknown) => pc.engine().host.handle(request)
-    for (const request of [null, 7, 'x', [], {}, envelope({ type: 'nope' }), envelope({ type: 'record' })]) {
+    for (const request of [
+      null,
+      7,
+      'x',
+      [],
+      {},
+      envelope({ type: 'nope' }),
+      envelope({ type: 'record', kind: 'chat' }),
+    ]) {
       expect(await handle(request)).toMatchObject({ type: 'error', code: 'invalid-request' })
     }
-    expect(await handle(envelope({ type: 'record', chatId: 'x'.repeat(10_000) }))).toMatchObject({ type: 'error' })
-    expect(await handle(envelope({ type: 'record', chatId: '__proto__' }))).toMatchObject({ type: 'error' })
-    expect(await handle({ ...envelope({ type: 'heads' }), protocol: 2 })).toMatchObject({ code: 'incompatible' })
-    expect(await handle({ ...envelope({ type: 'heads' }), fingerprint: 'v0' })).toMatchObject({ code: 'incompatible' })
+    expect(await handle(envelope({ type: 'record', kind: 'chat', chatId: 'x'.repeat(10_000) }))).toMatchObject({
+      type: 'error',
+    })
+    expect(await handle(envelope({ type: 'record', kind: 'chat', chatId: '__proto__' }))).toMatchObject({
+      type: 'error',
+    })
+    expect(await handle({ ...envelope({ type: 'heads', kind: 'chat' }), protocol: 3 })).toMatchObject({
+      code: 'incompatible',
+    })
+    expect(await handle({ ...envelope({ type: 'heads', kind: 'chat' }), fingerprint: 'v0' })).toMatchObject({
+      code: 'incompatible',
+    })
   })
 
   it('refuses a bad chat and writes nothing', async () => {
@@ -523,9 +540,9 @@ describe('hostile messages', () => {
   it('applies nothing from a bad answer', async () => {
     const good = chat('x', [message('x1', 'hello')])
     const head = { chatId: 'x', heads: ['evil'], hash: fingerprintOf(good) }
-    const heads = envelope({ type: 'heads', chats: [head], skipped: [] })
+    const heads = envelope({ type: 'heads', kind: 'chat', chats: [head], skipped: [] })
     const answer = (chats: unknown[]) =>
-      envelope({ type: 'chat', chatId: 'x', chats, changed: [], deleted: [], copies: [], skipped: [] })
+      envelope({ type: 'chat', kind: 'chat', chatId: 'x', chats, changed: [], deleted: [], copies: [], skipped: [] })
     const run = async (first: unknown, second?: unknown) => {
       const phone = new Device('phone')
       let calls = 0
@@ -533,7 +550,11 @@ describe('hostile messages', () => {
       expect(await phone.view()).toEqual({})
       return result
     }
-    for (const bad of [undefined, { type: 'heads' }, envelope({ type: 'heads', chats: 'x', skipped: [] })]) {
+    for (const bad of [
+      undefined,
+      { type: 'heads', kind: 'chat' },
+      envelope({ type: 'heads', kind: 'chat', chats: 'x', skipped: [] }),
+    ]) {
       expect(await run(bad)).toMatchObject({ status: 'interrupted', error: 'invalid-response' })
     }
     // Another chat than the one asked for.

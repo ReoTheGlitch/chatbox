@@ -81,6 +81,11 @@ export interface HubInput {
   /** Every local chat, deleted ones included, whose id starts with the root chat id and the separator. */
   copies: readonly ChatState[]
   newId: IdGenerator
+  /**
+   * False where content and record are not written together: a crash then leaves a version that claims to follow
+   * the one before it without having seen it, and moving a copy forward on that claim would drop the copy's content.
+   */
+  movesCopies?: boolean
 }
 
 export interface HubCopyPlan {
@@ -96,7 +101,7 @@ const headsOf = (chat: ChatState): string[] => (isVersioned(chat.record) ? chat.
  * PC write 1: the losing version must exist as its own chat before anything is replaced.
  * A delete against an edit makes no copy.
  */
-export function planHubCopy({ chat, theirs, copies, newId }: HubInput): HubCopyPlan {
+export function planHubCopy({ chat, theirs, copies, newId, movesCopies = true }: HubInput): HubCopyPlan {
   const writes: ChatWrite[] = []
   const commit = commitVersion(chat, newId)
   if (commit.status === 'new') {
@@ -123,7 +128,7 @@ export function planHubCopy({ chat, theirs, copies, newId }: HubInput): HubCopyP
   }
 
   // The phone went on typing on a line already copied, and has never seen the PC's line: move that copy forward.
-  for (const copy of known) {
+  for (const copy of movesCopies ? known : []) {
     if (!copy.chatId.startsWith(prefix) || copy.chatId.slice(prefix.length).includes(COPY_SEPARATOR)) {
       continue
     }

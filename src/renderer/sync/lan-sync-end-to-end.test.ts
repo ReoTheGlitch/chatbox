@@ -2,12 +2,18 @@
 
 import { createHash } from 'node:crypto'
 import { OpenEditorRegistry, SyncChatApplier } from '@chatbox/core/application/sync'
-import { createSyncClient, createSyncHost, parseSyncBlobKey, type SyncBlobPort } from '@chatbox/core/sync/engine'
+import {
+  characterForRestore,
+  createSyncClient,
+  createSyncHost,
+  parseSyncBlobKey,
+  type SyncBlobPort,
+} from '@chatbox/core/sync/engine'
 import { InMemorySessionRepository, InMemorySessionSyncStore } from '@chatbox/core/testing'
 import { createChatApplication } from '@chatbox/react'
 import { LanSyncChannel } from '@shared/lan-sync/ipc'
 import type { LanSyncHostState, LanSyncRequestEvent } from '@shared/lan-sync/types'
-import { type Message, type Session, SessionHeaderSchema } from '@shared/types'
+import { type CopilotDetail, type Message, type Session, SessionHeaderSchema } from '@shared/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AndroidLanSyncPlugin } from '@/platform/android_lan_sync'
 import { cleanupOrphanedBlobs } from '@/setup/storage_clear'
@@ -16,6 +22,8 @@ import { createBlobHashStorage, type RememberedHash } from './blob-hashes'
 import { createSyncBlobStore } from './blob-store'
 import { createLanSyncClientController } from './client-controller'
 import { isConflictCopy } from './copies'
+import { listRecoveries, readRecovery, resetCopilotSyncForImport, setDeletedMark } from './copilot-sync-state'
+import { createCopilotSyncStore } from './copilot-sync-store'
 import { createLanSyncHostController } from './host-controller'
 import { createLanSyncStore } from './lan-sync-store'
 import { createLanSyncPrefs } from './prefs'
@@ -23,7 +31,10 @@ import { restoreAsNewChat } from './recovery'
 import { SYNC_STARTER_CHATS } from './starters'
 
 /** The device whose storage the real clean-up job works on, set by the test that runs it. */
-const cleaned = vi.hoisted(() => ({ device: null as null | ReturnType<typeof device> }))
+const cleaned = vi.hoisted(() => ({
+  device: null as null | ReturnType<typeof device>,
+  entries: new Map<string, unknown>(),
+}))
 
 vi.mock('@/platform', () => ({
   default: {
@@ -37,6 +48,7 @@ vi.mock('@/storage', () => ({
     getBlobKeys: async () => [...(cleaned.device?.blobs.keys() ?? [])],
     delBlob: async (key: string) => void cleaned.device?.blobs.delete(key),
     getItem: async (_key: string, initial: unknown) => initial,
+    getItemRaw: async (key: string) => cleaned.entries.get(key) ?? null,
   },
 }))
 vi.mock('@/app/renderer-application', () => ({
@@ -145,7 +157,58 @@ function device(name: string) {
     )
   }
   const titles = async () => (await chats()).map((chat) => chat.name).sort()
-  return { application, repository, store, access, create, append, chats, titles, ...own }
+  return { application, repository, store, access, create, append, chats, titles, characters: characters(), ...own }
+}
+
+/** A device's character list and the sync entries next to it. */
+function characters() {
+  const values = new Map<string, unknown>()
+  const storage = {
+    getItemRaw: <T>(key: string) => Promise.resolve((structuredClone(values.get(key)) ?? null) as T | null),
+    setItemNow: (key: string, value: unknown) => {
+      values.set(key, structuredClone(value))
+      return Promise.resolve()
+    },
+    getBlob: (key: string) => Promise.resolve((values.get(key) ?? null) as string | null),
+    setBlob: (key: string, value: string) => Promise.resolve(void values.set(key, value)),
+    delBlob: (key: string) => Promise.resolve(void values.delete(key)),
+  }
+  const list = () => structuredClone(values.get('myCopilots') ?? []) as CopilotDetail[]
+  let queue: Promise<unknown> = Promise.resolve()
+  const port = createCopilotSyncStore({
+    list: {
+      withLock: (work) => {
+        const next = queue.then(work)
+        queue = next.catch(() => undefined)
+        return next
+      },
+      read: () => storage.getItemRaw('myCopilots'),
+      write: (copilots) => storage.setItemNow('myCopilots', copilots),
+    },
+    storage,
+    editors: new OpenEditorRegistry(),
+  })
+  const save = (copilot: CopilotDetail) => {
+    const others = list()
+    const next = others.some((item) => item.id === copilot.id)
+      ? others.map((item) => (item.id === copilot.id ? copilot : item))
+      : [copilot, ...others]
+    return storage.setItemNow('myCopilots', next)
+  }
+  /** As `removeMyCopilot` leaves it. */
+  const remove = async (id: string) => {
+    await storage.setItemNow(
+      'myCopilots',
+      list().filter((item) => item.id !== id)
+    )
+    await setDeletedMark(storage, id, true)
+  }
+  const prompts = () =>
+    list()
+      .map((item) => item.prompt)
+      .sort()
+  const saved = () => listRecoveries(storage)
+  return { values, storage, port, list, save, remove, prompts, saved }
 }
 
 async function pairUp(options: { starters?: readonly Session[] } = {}) {
@@ -172,7 +235,9 @@ async function pairUp(options: { starters?: readonly Session[] } = {}) {
     if (channel === LanSyncChannel.answer) waiting.get(args[0] as string)?.(args[1] as string | null)
   })
   const hostStore = createLanSyncStore()
-  const createHost = vi.fn(async () => createSyncHost({ access: pc.access, blobs: pc.port, starters }))
+  const createHost = vi.fn(async () =>
+    createSyncHost({ access: pc.access, characters: pc.characters.port, blobs: pc.port, starters })
+  )
   const host = createLanSyncHostController({
     invoke,
     onRequest: (callback) => {
@@ -226,8 +291,10 @@ async function pairUp(options: { starters?: readonly Session[] } = {}) {
   prefs.write({ auto: false })
   const client = createLanSyncClientController({
     plugin,
-    createClient: async () => createSyncClient({ access: phone.access, blobs: phone.port, starters }),
+    createClient: async () =>
+      createSyncClient({ access: phone.access, characters: phone.characters.port, blobs: phone.port, starters }),
     chatName: async (id) => (await phone.repository.meta.getById(id))?.name ?? null,
+    characterName: async (id) => phone.characters.list().find((item) => item.id === id)?.name ?? null,
     events: phone.application.sessionEvents,
     lifecycle: { isActive: () => true, subscribe: () => () => {} },
     deviceName: async () => 'Test phone',
@@ -373,7 +440,7 @@ describe('PC and phone', () => {
 
   it('deletes them when the user says so', async () => {
     const { h, state } = await fiveChatsDeletedOnPc()
-    await h.client.applyDeletions((state.held?.here ?? []).map((chat) => chat.chatId))
+    await h.client.applyDeletions(state.held?.here ?? [])
     expect(await h.phone.titles()).toEqual([])
     expect(h.store.getState().client).toMatchObject({ asking: false, held: null })
   })
@@ -558,6 +625,11 @@ describe('pictures and files', () => {
     cleaned.device = h.phone
     const { chat } = await chatWithFiles(h.pc, 'cleanup')
     h.phone.blobs.set('picture:orphan:1', 'nobody refers to this')
+    // Earlier versions of characters: their content, and pictures named by the list or by a damaged one.
+    const kept = ['copilot-recovery:r1', 'picture:earlier:1', 'picture:set-aside:1']
+    for (const key of kept) h.phone.blobs.set(key, 'kept')
+    cleaned.entries.set('copilot-sync-recovery', [{ id: 'r1', pictureKeys: ['picture:earlier:1'] }])
+    cleaned.entries.set('copilot-sync-recovery-damaged', ['...picture:set-aside:1...'])
     const runs: number[] = []
     const clean = async () => {
       // Nothing of the chat is stored here yet.
@@ -571,6 +643,8 @@ describe('pictures and files', () => {
     // It did delete what nothing refers to.
     expect(runs.length).toBeGreaterThan(1)
     expect(h.phone.blobs.has('picture:orphan:1')).toBe(false)
+    for (const key of kept) expect(h.phone.blobs.has(key)).toBe(true)
+    cleaned.entries.clear()
     expect((await filesOf(h.phone, chat.id)).contents).toEqual(allOf('cleanup'))
   })
 
@@ -588,5 +662,146 @@ describe('pictures and files', () => {
     expect(state.problem).toBeNull()
     expect(state.lastSync).toMatchObject({ skipped: [] })
     expect((await filesOf(to, chat.id)).contents).toEqual(allOf('cut'))
+  })
+})
+
+const character = (id: string, patch: Partial<CopilotDetail> = {}): CopilotDetail => ({
+  id,
+  name: `Invented ${id}`,
+  prompt: `Prompt of ${id}`,
+  ...patch,
+})
+
+describe('characters', () => {
+  it('carries them both ways with their pictures, keeps the star, and then does nothing', async () => {
+    const h = await pairUp()
+    await h.pc.put('picture:copilot-icon:1', 'data:image/png;base64,PCPICTURE')
+    await h.pc.characters.save(
+      character('pc', { starred: true, avatar: { type: 'storage-key', storageKey: 'picture:copilot-icon:1' } })
+    )
+    await h.phone.characters.save(character('phone'))
+
+    let state = await h.sync()
+    expect(state.problem).toBeNull()
+    expect(state.lastSync?.characters).toMatchObject({ received: 1, sent: 1, copies: 0, skipped: [] })
+    for (const side of [h.pc, h.phone]) expect(side.characters.prompts()).toEqual(['Prompt of pc', 'Prompt of phone'])
+    const arrived = h.phone.characters.list().find((item) => item.id === 'pc')
+    expect(arrived?.starred).toBeUndefined()
+    expect(arrived?.avatar).toEqual({
+      type: 'storage-key',
+      storageKey: `picture:sync:${sha('data:image/png;base64,PCPICTURE')}`,
+    })
+
+    state = await h.sync()
+    expect(state.lastSync?.characters).toMatchObject({ received: 0, sent: 0, copies: 0 })
+    expect(h.pc.characters.list().find((item) => item.id === 'pc')?.starred).toBe(true)
+  })
+
+  it('keeps both versions of a clash, deletes on the other side and restores', async () => {
+    const h = await pairUp()
+    await h.pc.characters.save(character('a'))
+    await h.sync()
+    await h.pc.characters.save(character('a', { prompt: 'Changed on the PC' }))
+    await h.phone.characters.save(character('a', { prompt: 'Changed on the phone' }))
+    let state = await h.sync()
+    expect(state.lastSync?.characters).toMatchObject({ copies: 1 })
+    for (const side of [h.pc, h.phone]) {
+      expect(side.characters.prompts()).toEqual(['Changed on the PC', 'Changed on the phone'])
+    }
+
+    const copy = h.pc.characters.list().find((item) => isConflictCopy(item.id))
+    await h.pc.characters.remove(copy?.id ?? '')
+    state = await h.sync()
+    expect(state.lastSync?.characters).toMatchObject({ deletedHere: 1 })
+    expect(h.phone.characters.prompts()).toEqual(['Changed on the PC'])
+
+    const entry = (await h.phone.characters.saved()).find((item) => item.copilotId === copy?.id)
+    const saved = entry && (await readRecovery(h.phone.characters.storage, entry.id))
+    if (!saved) throw new Error('nothing kept')
+    await h.phone.characters.save(characterForRestore(saved, () => 'restored', 1))
+    await h.sync()
+    expect(h.pc.characters.list().map((item) => item.id)).toContain('restored')
+    expect(h.pc.characters.list()).toHaveLength(2)
+  })
+
+  it('asks before deleting many, apart from chats', async () => {
+    const h = await pairUp()
+    const ids = [1, 2, 3, 4, 5].map((n) => `c${n}`)
+    for (const id of ids) await h.pc.characters.save(character(id))
+    await h.sync()
+    for (const id of ids) await h.pc.characters.remove(id)
+    let state = await h.sync()
+    expect(state.held?.here.map((item) => [item.kind, item.name]).sort()).toEqual(
+      ids.map((id) => ['character', `Invented ${id}`])
+    )
+    expect(h.phone.characters.list()).toHaveLength(5)
+    await h.client.applyDeletions(state.held?.here ?? [])
+    state = h.store.getState().client
+    expect(state.held).toBeNull()
+    expect(h.phone.characters.list()).toEqual([])
+    expect(await h.phone.characters.saved()).toHaveLength(5)
+  })
+
+  it('does not let an imported old list replace newer text', async () => {
+    const h = await pairUp()
+    await h.pc.characters.save(character('a', { prompt: 'Old' }))
+    await h.sync()
+    await h.pc.characters.save(character('a', { prompt: 'Newer' }))
+    await h.sync()
+    const old = [character('a', { prompt: 'Old' })]
+    await resetCopilotSyncForImport(h.phone.characters.storage, {
+      current: h.phone.characters.list(),
+      imported: old,
+      now: 1,
+      newId: () => 'kept',
+    })
+    await h.phone.characters.storage.setItemNow('myCopilots', old)
+    await h.sync()
+    for (const side of [h.pc, h.phone]) expect(side.characters.prompts()).toEqual(['Newer', 'Old'])
+  })
+
+  /** What a backup import does to the character list of one device. */
+  const importInto = async (side: Device, imported: CopilotDetail[]) => {
+    await resetCopilotSyncForImport(side.characters.storage, {
+      current: side.characters.list(),
+      imported,
+      now: 1,
+      newId: () => 'kept',
+    })
+    await side.characters.storage.setItemNow('myCopilots', imported)
+  }
+
+  it('keeps an old backup beside the newer version on a phone that never synced', async () => {
+    const h = await pairUp()
+    await h.pc.characters.save(character('a', { prompt: 'Old' }))
+    await h.sync()
+    // As a new installation: nothing of characters is left on the phone.
+    h.phone.characters.values.clear()
+    await h.pc.characters.save(character('a', { prompt: 'Newer' }))
+    await importInto(h.phone, [character('a', { prompt: 'Old' })])
+    const state = await h.sync()
+    expect(state.lastSync?.characters).toMatchObject({ copies: 1 })
+    for (const side of [h.pc, h.phone]) expect(side.characters.prompts()).toEqual(['Newer', 'Old'])
+  })
+
+  it('makes no second copy when both devices import the same backup', async () => {
+    const h = await pairUp()
+    for (const side of [h.pc, h.phone]) await importInto(side, [character('a'), character('b')])
+    const state = await h.sync()
+    expect(state.lastSync?.characters).toMatchObject({ copies: 0 })
+    for (const side of [h.pc, h.phone]) expect(side.characters.prompts()).toEqual(['Prompt of a', 'Prompt of b'])
+  })
+
+  it('syncs the chats although the character list cannot be read, and deletes nothing', async () => {
+    const h = await pairUp()
+    await h.pc.characters.save(character('a'))
+    await h.sync()
+    h.phone.characters.values.set('myCopilots', 'broken')
+    await h.pc.create('A chat')
+    const state = await h.sync()
+    expect(await h.phone.titles()).toEqual(['A chat'])
+    expect(state.problem).not.toBeNull()
+    expect(h.pc.characters.prompts()).toEqual(['Prompt of a'])
+    expect(h.phone.characters.values.get('myCopilots')).toBe('broken')
   })
 })

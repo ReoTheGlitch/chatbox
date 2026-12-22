@@ -4,7 +4,7 @@
 >
 > Status: built and used by the PC and Android apps. Part of the [LAN sync design](./lan-sync-design.md).
 
-Code: `packages/chatbox-core/src/sync/engine/`. The engine gives changed chats a version, compares both devices, exchanges what differs and applies the result, [pictures and files](./lan-sync-attachments.md) included. It contains no network code: the phone gets a `send` function, the PC a `handle` function.
+Code: `packages/chatbox-core/src/sync/engine/`. The engine gives changed chats and [characters](./lan-sync-characters.md) a version, compares both devices, exchanges what differs and applies the result, [pictures and files](./lan-sync-attachments.md) included. It contains no network code: the phone gets a `send` function, the PC a `handle` function.
 
 ## Course of a sync
 
@@ -17,9 +17,26 @@ The phone asks and the PC only answers. Every request can be repeated.
 
 Files go before their chat: the phone sends what the PC lacks (`blobs`, `blob-put`) before a `chat` request, and fetches what it lacks (`blob-get`) before it applies an answer. The app gives the engine its storage as a `SyncBlobPort` (`blobs.ts`). Without one, a chat with files is skipped. `sync()` reports files and characters moved through `onProgress`.
 
-One chat is handled at a time, so an interruption loses nothing already done. With nothing changed, a sync is one request and reads no chat content.
+One chat or character is handled at a time, so an interruption loses nothing already done. With nothing changed, a sync is one request for each of the two kinds and reads no chat content.
 
-Messages carry a protocol and a fingerprint version. If either differs, nothing is exchanged. The transport must also limit the size of a message.
+Messages carry a protocol (4) and the chat fingerprint version. If either differs, nothing is exchanged. A change of the character fingerprint needs a new protocol number. The transport must also limit the size of a message.
+
+## Characters
+
+The host and client are written against one `SyncItemDevice` (`device.ts`): `SyncDevice` for chats, `SyncCharacterDevice` (`character.ts`) over `CopilotSyncStorePort`. `heads`, `record` and `chat` messages say their `kind`; file messages are shared. Field names stay `chatId` and `chats` for both.
+
+| Topic | Rule |
+|---|---|
+| Order | Chats, then characters. A chat part stopped by the transport, the protocol or the PC's answer ends the run. After a local failure or too many chats, characters are still synced |
+| Failure in the character part | The chat result stays; `status` and `error` say why, unless the chat part already did. An unreadable list on the PC fails character requests only |
+| PC without a character store | Its `heads` answer says `unsupported`, and the phone sends nothing |
+| Result | `characters` has the same fields as the chat result, its own deletion limits and `confirmedCharacterDeletions` |
+| Fingerprint (`character-content.ts`) | `c1:` and SHA-256 of the compared fields, not the id. Stored pictures by content, links by text. An empty `description`, `picUrl`, `sourceId`, `tags` or `screenshots` is the same as none. `character` is hashed and sent whole as stored, unknown fields inside it included |
+| Fingerprint cache | By object, and the pictures' hashes are compared each time. A store must not change an object it has handed out |
+| Incoming | Refused for any field that does not travel, a wrong shape, id, size or hash, or a key that is not a travelling picture key |
+| Picture keys | A character's own key is reused for equal content; another character's key is not, because the app writes `picture:copilot-icon:<id>` again |
+| Deletion of something not here | Written as a delete, so that it is marked and the record is not forgotten |
+| Conflict copy | Never moved forward, unlike a chat's: the list and the record are separate writes, and after a crash between them a version the device only took looks like its own edit. A phone that goes on typing on a copied line gets a second copy |
 
 ## Rules
 
@@ -40,6 +57,10 @@ Messages carry a protocol and a fingerprint version. If either differs, nothing 
 
 ## Limits
 
+- A conflict copy lost from a list outside sync is not made again. The other device's version is then only in its earlier versions.
+- A crash on the phone between list and record can cost one more copy of a character later.
+- A deletion mark left beside a character that is in the list turns a later loss of that entry into a deletion. The app clears it on sync writes and imports; the engine cannot.
+- The chat side treats every `picture:` key as never written again. A character's icon key is, and a chat can name it.
 - One file: 128 Mi characters (`attachment-too-large`). One piece: 1,000,000.
 - A file lost before it was ever hashed stops its chat from syncing at all.
 - Content used under two kinds is stored twice.
@@ -64,6 +85,8 @@ Files also have tests of their own (`engine.files.test.ts`): every key position 
 
 The normal suite runs 30 histories. For more: `SYNC_ENGINE_SEEDS` sets the number and `SYNC_ENGINE_START` the first seed.
 
+Characters have unit tests (`engine.characters.test.ts`, `character-content.test.ts`) and their own random histories (`engine.characters.simulation.test.ts`): text, picture and star edits, pictures written again under one key, deletions, lost list entries, imports, restored images, open editors, lost and repeated messages, and crashes between the writes of `apply`. The devices must agree, no star or use count may travel, and every written text must be in every list, or in some list or earlier version if a device lost it outside sync. 1,500 histories passed (seeds 1 to 500, 1000 to 1499, 2000 to 2499), and 300 chat histories after the change. 16 deliberate mistakes each failed a test, two of them only after a test was added.
+
 Deliberate mistakes were made to check the tests. Three passed unnoticed at first, among them a damaged chat treated as deleted. The code was right in all three, and each now has its own test. One change is still not detected: reversing the PC's second-step writes, which rarely matters because the first step has already stored the copy.
 
-Not tested: real storage behind the engine, files near the size limit, memory use on a phone, a real connection, real devices, and speed with very long chats.
+Not tested: the app's character store behind the engine (the random histories use an in-memory one), a damaged list in the random histories, real storage behind the engine, files near the size limit, memory use on a phone, a real connection, real devices, and speed with very long chats.

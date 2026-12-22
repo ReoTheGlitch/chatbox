@@ -1,12 +1,25 @@
 /** Creates the controller that fits this device and keeps it for the screens. */
 import { App } from '@capacitor/app'
+import type { CopilotRecovery, CopilotRecoverySummary, CopilotSyncStorePort } from '@chatbox/core/ports'
 import type { SyncBlobPort } from '@chatbox/core/sync/engine'
+import { v4 as uuid } from 'uuid'
 import { rendererApplication } from '@/app/renderer-application'
 import platform, { blobHashStorage } from '@/platform'
+import storage from '@/storage'
 import { subscribeBlobChanges, trackBlobWrite } from '@/storage/blob-write-tracker'
+import {
+  addOrUpdateMyCopilot,
+  getCopilotName,
+  readStoredCopilots,
+  subscribeCharacterChanges,
+  withCopilotDefinitionsLock,
+  writeSyncedCopilots,
+} from '@/stores/memoryRuntime'
 import type { LanSyncClientController } from './client-controller'
+import { listRecoveries, readRecovery, removeRecovery } from './copilot-sync-state'
 import type { LanSyncHostController } from './host-controller'
 import { lanSyncStore } from './lan-sync-store'
+import { openEditors } from './open-editors'
 import { lanSyncPlatform } from './support'
 
 let host: LanSyncHostController | null = null
@@ -19,6 +32,19 @@ export const getLanSyncClient = () => client
 async function createAccess() {
   const { createSyncChatAccess } = await import('./sync-chat-access')
   return createSyncChatAccess(platform.getSessionSyncStore())
+}
+
+async function createCharacterStore(): Promise<CopilotSyncStorePort> {
+  const { createCopilotSyncStore } = await import('./copilot-sync-store')
+  return createCopilotSyncStore({
+    list: {
+      withLock: (work) => withCopilotDefinitionsLock(() => work()),
+      read: readStoredCopilots,
+      write: writeSyncedCopilots,
+    },
+    storage,
+    editors: openEditors,
+  })
 }
 
 let blobs: Promise<SyncBlobPort> | null = null
@@ -50,7 +76,12 @@ async function startHost(): Promise<void> {
         import('@chatbox/core/sync/engine'),
         import('./starters'),
       ])
-      return createSyncHost({ access: await createAccess(), blobs: await getBlobStore(), starters: SYNC_STARTER_CHATS })
+      return createSyncHost({
+        access: await createAccess(),
+        characters: await createCharacterStore(),
+        blobs: await getBlobStore(),
+        starters: SYNC_STARTER_CHATS,
+      })
     },
     storageReady: () => rendererApplication.sessions.initialize(),
     onUnload: (callback) => {
@@ -97,10 +128,13 @@ async function startClient(): Promise<void> {
       ])
       return createSyncClient({
         access: await createAccess(),
+        characters: await createCharacterStore(),
         blobs: await getBlobStore(),
         starters: SYNC_STARTER_CHATS,
       })
     },
+    characterName: async (characterId) => (await getCopilotName(characterId)) ?? null,
+    characterChanges: { subscribe: subscribeCharacterChanges },
     chatName: async (chatId) => {
       await rendererApplication.sessions.initialize()
       return (await rendererApplication.sessions.repository.meta.getById(chatId))?.name ?? null
@@ -137,4 +171,28 @@ export async function restoreEarlierVersion(recoveryId: string): Promise<string>
   )
   client?.notifyChange()
   return id
+}
+
+/** Earlier versions of characters that sync or a backup import replaced or removed, newest first. */
+export function listCharacterRecovery(): Promise<CopilotRecoverySummary[]> {
+  return listRecoveries(storage)
+}
+
+/** Rejects if the version is listed but its content is gone. */
+export function readCharacterRecovery(id: string): Promise<CopilotRecovery | null> {
+  return readRecovery(storage, id)
+}
+
+/** Creates a new character from a saved earlier version and returns its id. */
+export async function restoreCharacter(recoveryId: string): Promise<string> {
+  const { characterForRestore } = await import('@chatbox/core/sync/engine')
+  const saved = await readCharacterRecovery(recoveryId)
+  if (!saved) throw new Error('The saved version no longer exists')
+  const copilot = characterForRestore(saved, uuid, Date.now())
+  await addOrUpdateMyCopilot(copilot)
+  return copilot.id
+}
+
+export function deleteCharacterRecovery(id: string): Promise<void> {
+  return withCopilotDefinitionsLock(() => removeRecovery(storage, id))
 }

@@ -17,9 +17,11 @@ import { useTranslation } from 'react-i18next'
 import ActionMenu from '@/components/ActionMenu'
 import { ICON_SIZE, ICON_STROKE_WIDTH, IconButton } from '@/components/common/IconButton'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
+import { CopyLabel } from '@/components/sync/CopyLabel'
 import { useMyCopilots } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import * as remote from '@/packages/remote'
+import { isConflictCopy } from '@/sync/copies'
 import CopilotAvatar from './CopilotAvatar'
 import CopilotDetailModal from './CopilotDetailModal'
 import { addFeaturedCopilot, confirmRemoveFeaturedCopilot, openCopilotEditor } from './copilotActions'
@@ -82,6 +84,7 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
   const { name, description, prompt, tags, character } = copilot
   const promptPreview = character ? applyMacros(prompt, { char: character.nickname || name }) : prompt
   const added = type === 'remote' && store.copilots.some((item) => item.id === copilot.id)
+  const fromPhone = type === 'local' && isConflictCopy(copilot.id)
 
   const handleUse = (detail: CopilotDetail) => {
     void remote
@@ -104,12 +107,12 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
       ? {
           text: t('Unpin'),
           icon: IconPinnedFilled,
-          onClick: () => store.addOrUpdate({ ...copilot, starred: false }),
+          onClick: () => store.setStarred(copilot.id, false),
         }
       : {
           text: t('Pin'),
           icon: IconPinned,
-          onClick: () => store.addOrUpdate({ ...copilot, starred: true }),
+          onClick: () => store.setStarred(copilot.id, true),
         },
     { divider: true as const },
     {
@@ -179,6 +182,7 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
               </Highlight>
             </Stack>
           </UnstyledButton>
+          {fromPhone && <CopyLabel kind="character" />}
           {type === 'local' ? (
             <ActionMenu position="bottom-end" items={menuItems}>
               <IconButton icon={IconDots} size="lg" iconSize={ICON_SIZE.nav} aria-label={t('More')} />
@@ -235,6 +239,8 @@ export function CopilotItem({ copilot, type = 'local', highlightTerm = '' }: Cop
           >
             {name}
           </Highlight>
+
+          {fromPhone && <CopyLabel kind="character" />}
 
           {type === 'local' && copilot.starred && (
             <ScalableIcon icon={IconPinnedFilled} size={14} className="flex-none text-chatbox-tint-tertiary" />

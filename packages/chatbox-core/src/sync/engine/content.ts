@@ -139,7 +139,7 @@ export function outgoingContent(session: Session, resolve: ContentHashResolver, 
 }
 
 /** Walks without recursion, before anything recursive sees the value. */
-function withinLimits(value: unknown, limits: SyncLimits): boolean {
+export function withinLimits(value: unknown, limits: SyncLimits): boolean {
   const pending: Array<[unknown, number]> = [[value, 0]]
   let nodes = 0
   let chars = 0

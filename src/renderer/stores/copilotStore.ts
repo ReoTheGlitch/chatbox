@@ -9,6 +9,7 @@ export {
   type CopilotMemorySelection,
 } from '@chatbox/core/application/memory'
 export {
+  addMyCopilotIfMissing,
   addOrUpdateMyCopilot,
   copilotMemoryOwnersAtom,
   copilotMemoryTokensAtom,
@@ -16,6 +17,7 @@ export {
   myCopilotsAtom,
   reloadCopilotDefinitions,
   removeMyCopilot,
+  setMyCopilotStarred,
 } from './memoryRuntime'
 
 /**

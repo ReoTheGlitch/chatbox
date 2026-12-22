@@ -40,6 +40,7 @@ vi.mock('@/storage', () => ({
       state.blobs.delete(key)
     },
     getItem: async (_key: string, initialValue: unknown) => initialValue,
+    getItemRaw: async () => null,
   },
 }))
 vi.mock('@/app/renderer-application', () => ({

@@ -130,7 +130,7 @@ describe('character copilot editor', () => {
   })
 
   test('keeps the character when a copilot is added to My Copilots', () => {
-    addFeaturedCopilot(copilot, { addOrUpdate: mocks.addOrUpdate } as never)
+    addFeaturedCopilot(copilot, { addIfMissing: mocks.addOrUpdate } as never)
     expect(mocks.addOrUpdate).toHaveBeenCalledWith(expect.objectContaining({ character: copilot.character }))
   })
 })

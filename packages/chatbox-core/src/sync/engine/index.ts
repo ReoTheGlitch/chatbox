@@ -1,6 +1,8 @@
 /** The LAN sync engine: no network, storage or UI of its own. */
 
+export { CHARACTER_FINGERPRINT_VERSION, fingerprintCharacter } from '../character-content'
 export { blobKind, parseSyncBlobKey, type SyncBlobKind, type SyncBlobPort, syncBlobKey } from './blobs'
+export { characterForRestore } from './character'
 export type { SyncDeviceOptions } from './chat'
 export * from './chat-access'
 export * from './client'
@@ -10,6 +12,7 @@ export {
   SYNC_PROTOCOL,
   type SyncChatPayload,
   type SyncHead,
+  type SyncKind,
   type SyncLimits,
   type SyncMessage,
   type SyncRequest,

@@ -35,9 +35,7 @@ export interface SkippedChat {
   reason: SyncSkipReason
 }
 
-export interface SyncSummary {
-  /** When the run ended. */
-  at: number
+export interface SyncCounts {
   received: number
   sent: number
   copies: number
@@ -46,7 +44,15 @@ export interface SyncSummary {
   skipped: SkippedChat[]
 }
 
+/** The counts of the chats, and apart from them those of the characters, whose ids are in `chatId`. */
+export interface SyncSummary extends SyncCounts {
+  /** When the run ended. */
+  at: number
+  characters: SyncCounts
+}
+
 export interface HeldChat {
+  kind: 'chat' | 'character'
   chatId: string
   /** Null if the title is not known any more. */
   name: string | null

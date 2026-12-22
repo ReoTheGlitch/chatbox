@@ -56,7 +56,9 @@ function HostSettings({ state }: { state: LanSyncHostState }) {
   const remove = async (device: LanSyncDevice) => {
     const confirmed = await NiceModal.show('confirm', {
       title: t('Remove this phone?'),
-      message: t('{{name}} will no longer be able to sync. The chats on both devices stay.', { name: device.name }),
+      message: t('{{name}} will no longer be able to sync. The chats and characters on both devices stay.', {
+        name: device.name,
+      }),
       confirmText: t('Remove'),
       danger: true,
     })

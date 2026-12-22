@@ -3,14 +3,19 @@ import { TestId } from '@shared/automation/testids'
 import { type SyntheticEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-/** Marks the second chat that sync made when both devices had changed one. */
-export function CopyLabel() {
+/** Marks the second chat or character that sync made when both devices had changed one. */
+export function CopyLabel({ kind = 'chat' }: { kind?: 'chat' | 'character' }) {
   const { t } = useTranslation()
   const [pinned, setPinned] = useState(false)
   const [hovered, setHovered] = useState(false)
-  const explanation = t(
-    'This chat was changed on both devices before they synced. This is the phone’s version. The chat it came from holds the computer’s version.'
-  )
+  const explanation =
+    kind === 'character'
+      ? t(
+          'This character was changed on both devices before they synced. This is the phone’s version. The character it came from holds the computer’s version.'
+        )
+      : t(
+          'This chat was changed on both devices before they synced. This is the phone’s version. The chat it came from holds the computer’s version.'
+        )
   // The row below must not open, start a long press or open its menu.
   const keep = (event: SyntheticEvent) => event.stopPropagation()
 

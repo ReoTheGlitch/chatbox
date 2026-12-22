@@ -242,6 +242,25 @@ async function doCleanupOrphanedBlobs(options?: CleanupOptions): Promise<number>
     needDeletedSet.delete(reference.storageKey)
   }
 
+  // Earlier versions of characters that sync keeps can be restored, so their pictures stay. Their contents
+  // (`copilot-recovery:`) have no cleanable prefix and are removed only when the user deletes a version.
+  try {
+    // Raw: `getItem` would write a default value over a list saved at the same moment.
+    const index = await storage.getItemRaw<unknown>(StorageKey.CopilotSyncRecovery)
+    for (const entry of Array.isArray(index) ? index : []) {
+      for (const key of (entry as { pictureKeys?: string[] } | null)?.pictureKeys ?? []) needDeletedSet.delete(key)
+    }
+    // A damaged list, in place or set aside, still spares every file it names.
+    const damaged = JSON.stringify([
+      Array.isArray(index) ? null : index,
+      await storage.getItemRaw<unknown>(StorageKey.CopilotSyncRecoveryDamaged),
+    ])
+    for (const key of needDeletedSet) if (damaged.includes(key)) needDeletedSet.delete(key)
+  } catch (error) {
+    console.error('storage_clear: failed to scan earlier versions of characters', error)
+    return 0
+  }
+
   // Image Creator 的图片存储在独立的 ImageGenerationStorage 中，需要额外排除仍被记录引用的 blobs
   try {
     const imageGenStorage = platform.getImageGenerationStorage()

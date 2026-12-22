@@ -17,7 +17,7 @@ export function ClientSyncSettings() {
   const disconnect = async () => {
     const confirmed = await NiceModal.show('confirm', {
       title: t('Disconnect from the computer?'),
-      message: t('This phone will stop syncing. The chats on both devices stay.'),
+      message: t('This phone will stop syncing. The chats and characters on both devices stay.'),
       confirmText: t('Disconnect'),
       danger: true,
     })
@@ -66,7 +66,9 @@ export function ClientSyncSettings() {
           )}
           <SettingRow
             label={t('Sync automatically')}
-            description={t('When the app opens, when you return to it, and shortly after your chats change.')}
+            description={t(
+              'When the app opens, when you return to it, and shortly after your chats or characters change.'
+            )}
             control={(id) => (
               <Switch
                 id={id}

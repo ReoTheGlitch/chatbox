@@ -31,6 +31,14 @@ import { useCopilotMemory } from '@/hooks/useCopilots'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { trackingEvent } from '@/packages/event'
 import { StorageKeyGenerator } from '@/storage/StoreStorage'
+import { add as addToast } from '@/stores/toastActions'
+import {
+  CharacterChangedBySyncError,
+  type CharacterSaveGuard,
+  copilotEditorId,
+  openEditors,
+  useOpenEditor,
+} from '@/sync/open-editors'
 import CopilotAvatar from './CopilotAvatar'
 import { CopilotMemoriesList } from './CopilotMemoriesList'
 
@@ -40,7 +48,8 @@ const CHARACTER_PROMPT_MAX_CHARS = 200_000
 
 export interface CopilotSettingsModalProps {
   copilot?: CopilotDetail | null
-  onSave: (copilot: CopilotDetail) => void
+  /** A rejection keeps the form open. */
+  onSave: (copilot: CopilotDetail, guard: CharacterSaveGuard) => unknown
   onDelete?: (id: string) => void
   mode?: 'create' | 'edit'
 }
@@ -56,7 +65,11 @@ const CopilotSettingsModal = NiceModal.create(
     const { readEnabled: readCopilotMemoryEnabled, setEnabled: setCopilotMemory } = useCopilotMemory()
     const [memoryEnabled, setMemoryEnabled] = useState<boolean>()
     const [moreOpened, setMoreOpened] = useState(false)
-    const initialRef = useRef<{ data: CopilotDetail; memory?: boolean }>()
+    const initialRef = useRef<{ data: CopilotDetail; memory?: boolean; syncVersion?: number }>()
+    // Sync leaves a character alone while it is being edited. A new one has nothing to overwrite.
+    const editorId = copilot ? copilotEditorId(copilot.id) : ''
+    useOpenEditor(editorId, Boolean(copilot) && modal.visible)
+    const savingRef = useRef(false)
     // A dialog opened on top of this one; Escape and outside clicks belong to it.
     const [nested, setNested] = useState(false)
     const nestedRef = useRef(false)
@@ -66,7 +79,10 @@ const CopilotSettingsModal = NiceModal.create(
 
       let active = true
       if (copilot) {
-        initialRef.current = { data: { ...copilot, character: readCharacterProfile(copilot) } }
+        initialRef.current = {
+          data: { ...copilot, character: readCharacterProfile(copilot) },
+          syncVersion: openEditors.syncVersion(copilotEditorId(copilot.id)),
+        }
         setFormData(initialRef.current.data)
         setMemoryEnabled(undefined)
         setMoreOpened(Boolean(copilot.backgroundImage))
@@ -186,9 +202,10 @@ const CopilotSettingsModal = NiceModal.create(
         })
       )
 
-    const handleSave = () => {
-      if (!formData || memoryEnabled === undefined) return
+    const handleSave = async () => {
+      if (!formData || memoryEnabled === undefined || savingRef.current) return
       if (!validate()) return
+      const taken = initialRef.current?.syncVersion
 
       const trimmedData = {
         createdAt: Date.now(),
@@ -202,7 +219,24 @@ const CopilotSettingsModal = NiceModal.create(
         updatedAt: Date.now(),
       }
 
-      onSave(trimmedData)
+      savingRef.current = true
+      try {
+        await onSave(trimmedData, {
+          changedBySync: () => taken !== undefined && openEditors.changedBySync(editorId, taken),
+        })
+      } catch (error) {
+        console.warn('CopilotSettingsModal: not saved', error instanceof Error ? error.name : 'error')
+        addToast(
+          error instanceof CharacterChangedBySyncError
+            ? t(
+                'This character changed through sync, so your change was not saved. Copy your text, then open it again.'
+              )
+            : t('The character could not be saved.')
+        )
+        return
+      } finally {
+        savingRef.current = false
+      }
       setCopilotMemory({ id: trimmedData.id, name: trimmedData.name }, memoryEnabled)
       trackingEvent(mode === 'edit' ? 'edit_copilot' : 'create_copilot', { event_category: 'user' })
       modal.resolve(trimmedData)
@@ -402,7 +436,7 @@ const CopilotSettingsModal = NiceModal.create(
         <div className="sticky bottom-0 z-[1] bg-chatbox-background-primary pb-xxs">
           <AdaptiveModal.Actions>
             <AdaptiveModal.CloseButton variant="default" color="chatbox-gray" onClick={() => void handleClose()} />
-            <Button disabled={memoryEnabled === undefined} onClick={handleSave}>
+            <Button disabled={memoryEnabled === undefined} onClick={() => void handleSave()}>
               {mode === 'edit' ? t('Save') : t('Create')}
             </Button>
           </AdaptiveModal.Actions>

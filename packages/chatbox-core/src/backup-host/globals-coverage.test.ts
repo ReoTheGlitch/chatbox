@@ -147,4 +147,20 @@ describe('optional global collections during import', () => {
     expect(tokens.map((entry) => entry.token)).not.toContain('local-state')
     expect(tokens.map((entry) => entry.retirementToken)).not.toContain('unrelated-lifetime')
   })
+
+  it('never writes the records of character sync, which belong to this device', async () => {
+    const storage = await localStorage()
+    const syncKeys = ['copilot-sync', 'copilot-sync-recovery']
+    for (const key of syncKeys) await storage.set(key, 'kept')
+    const values = await new ImportedGlobals(manifest, storage).prepare().catch(() => new Map<string, unknown>())
+    const copilotsOnly = await new ImportedGlobals(manifest, storage, {
+      includedGlobalKeys: [GLOBAL_KEYS.copilots],
+    }).prepare()
+    for (const key of syncKeys) {
+      expect(Object.values(GLOBAL_KEYS)).not.toContain(key)
+      expect(values.has(key)).toBe(false)
+      expect(copilotsOnly.has(key)).toBe(false)
+      expect(await storage.get(key)).toBe('kept')
+    }
+  })
 })

@@ -24,10 +24,10 @@ export function LanSyncPage() {
       description={
         platform === 'host'
           ? t(
-              'Keep your chats the same on this computer and your phone over your home network. Nothing goes over the internet.'
+              'Keep your chats and characters the same on this computer and your phone over your home network. Nothing goes over the internet.'
             )
           : t(
-              'Keep your chats the same on this phone and your computer over your home network. Nothing goes over the internet.'
+              'Keep your chats and characters the same on this phone and your computer over your home network. Nothing goes over the internet.'
             )
       }
     >
@@ -36,7 +36,7 @@ export function LanSyncPage() {
         <SettingsSection>
           <SettingRow
             label={t('Earlier versions')}
-            description={t('Before sync replaces or deletes a chat, the old version is kept here.')}
+            description={t('Before sync replaces or deletes a chat or character, the old version is kept here.')}
             control={
               <Button
                 variant="default"

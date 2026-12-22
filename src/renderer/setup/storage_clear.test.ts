@@ -57,6 +57,7 @@ vi.mock('@/storage', () => ({
       return Promise.resolve()
     }),
     getItem: vi.fn(async (key: string, initialValue: unknown) => sessionStore.get(key) ?? initialValue),
+    getItemRaw: vi.fn(async (key: string) => sessionStore.get(key) ?? null),
   },
 }))
 

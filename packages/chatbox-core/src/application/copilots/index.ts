@@ -11,6 +11,7 @@ export {
   type CopilotServiceOptions,
   type CopilotSnapshot,
   type CopilotStorageScope,
+  isCopilotDetail,
   MY_COPILOTS_STORAGE_KEY,
   readCharacterProfile,
   searchCopilots,

@@ -23,18 +23,18 @@ export function problemText(t: TFunction, problem: SyncProblem): string {
     case 'not-paired':
       return t('This phone is not paired any more. Pair it again.')
     case 'too-large':
-      return t('A chat is too large to send, so sync stopped there.')
+      return t('A chat or character is too large to send, so sync stopped there.')
     case 'unavailable':
       return t('The app on the computer cannot answer right now. Try again later.')
     case 'incompatible':
     case 'invalid-response':
       return t('The two apps cannot sync with each other. Install the same version on the computer and the phone.')
     case 'too-many-chats':
-      return t('There are more chats than one sync can handle.')
+      return t('There are more chats or characters than one sync can handle.')
     case 'host':
       return t('The computer could not handle the request. Try again later.')
     case 'local':
-      return t('This phone could not read its chats. Try again later.')
+      return t('This phone could not read its chats or characters. Try again later.')
     default:
       return t('Sync failed. Try again later.')
   }

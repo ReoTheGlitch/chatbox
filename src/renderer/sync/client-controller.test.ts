@@ -3,6 +3,7 @@ import { type SessionApplicationEvent, SessionEventBus } from '@chatbox/core/app
 import type { SyncClient, SyncResult } from '@chatbox/core/sync/engine'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AndroidLanSyncPlugin } from '@/platform/android_lan_sync'
+import type { CharacterChangeListener } from '@/stores/memoryRuntime'
 import { createLanSyncClientController } from './client-controller'
 import { createLanSyncStore } from './lan-sync-store'
 import { createLanSyncPrefs } from './prefs'
@@ -17,12 +18,22 @@ const emptyResult = (patch: Partial<SyncResult> = {}): SyncResult => ({
   deletedThere: [],
   skipped: [],
   needsConfirmation: null,
+  characters: {
+    received: [],
+    sent: [],
+    copies: [],
+    deletedHere: [],
+    deletedThere: [],
+    skipped: [],
+    needsConfirmation: null,
+  },
   ...patch,
 })
 
 const committed = { type: 'session-command-committed' } as SessionApplicationEvent
 
 function setup(options: { paired?: boolean; storage?: Map<string, string> } = {}) {
+  let characterListener: CharacterChangeListener = () => {}
   const transport = {
     answer: (): Promise<{ status: number; body: string }> => Promise.resolve({ status: 200, body: '{}' }),
   }
@@ -73,6 +84,13 @@ function setup(options: { paired?: boolean; storage?: Map<string, string> } = {}
     plugin,
     createClient: async () => client,
     chatName: async (id) => `name of ${id}`,
+    characterName: async (id) => (id === 'gone' ? null : `character ${id}`),
+    characterChanges: {
+      subscribe(listener) {
+        characterListener = listener
+        return () => {}
+      },
+    },
     events,
     lifecycle,
     deviceName: async () => 'Test phone',
@@ -93,6 +111,7 @@ function setup(options: { paired?: boolean; storage?: Map<string, string> } = {}
     state: () => store.getState().client,
     setActive: (active: boolean) => listener(active),
     change: () => events.publish(committed),
+    changeCharacter: (removed?: { id: string; name: string }) => characterListener(removed),
   }
 }
 
@@ -413,5 +432,109 @@ describe('files', () => {
     await h.controller.start()
     await wait(1_000_000)
     expect(sync).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('characters', () => {
+  const part = (patch: Partial<SyncResult['characters']>): SyncResult['characters'] => ({
+    ...emptyResult().characters,
+    ...patch,
+  })
+
+  it('syncs after the user changed one', async () => {
+    const h = setup()
+    await h.controller.start()
+    await wait()
+    h.changeCharacter()
+    await wait(1_000)
+    expect(h.runs.total).toBe(2)
+  })
+
+  it('counts them apart from chats and tries again for a picture that did not arrive', async () => {
+    const h = setup()
+    const sync = vi.fn(async () =>
+      emptyResult({
+        status: 'interrupted',
+        error: 'local',
+        characters: part({ received: ['c'], skipped: [{ chatId: 'd', side: 'pc', reason: 'attachments' }] }),
+      })
+    )
+    h.client.sync = sync
+    await h.controller.start()
+    await wait()
+    expect(h.state().lastSync).toMatchObject({
+      received: 0,
+      characters: { received: 1, skipped: [{ chatId: 'd', name: 'character d' }] },
+    })
+    sync.mockImplementation(async () =>
+      emptyResult({ characters: part({ skipped: [{ chatId: 'd', side: 'pc', reason: 'attachments' }] }) })
+    )
+    await h.controller.syncNow()
+    await wait(10_000)
+    expect(sync).toHaveBeenCalledTimes(3)
+  })
+
+  it('holds their deletions apart, names them, and confirms each kind by its own list', async () => {
+    const h = setup()
+    const confirmed: unknown[] = []
+    h.client.sync = async (_send, options) => {
+      confirmed.push([options?.confirmedDeletions, options?.confirmedCharacterDeletions])
+      return emptyResult({
+        needsConfirmation: { here: ['x'], there: [] },
+        characters: part({ needsConfirmation: { here: ['x'], there: ['gone'] } }),
+      })
+    }
+    await h.controller.start()
+    await wait()
+    h.changeCharacter({ id: 'gone', name: 'Remembered' })
+    await h.controller.syncNow()
+    const held = h.state().held
+    expect(held).toEqual({
+      here: [
+        { kind: 'chat', chatId: 'x', name: 'name of x' },
+        { kind: 'character', chatId: 'x', name: 'character x' },
+      ],
+      there: [{ kind: 'character', chatId: 'gone', name: 'Remembered' }],
+    })
+    h.controller.keepDeletions()
+    expect(JSON.parse(h.values.get('chatbox-lan-sync') ?? '{}').kept).toEqual({
+      here: ['x', 'copilot:x'],
+      there: ['copilot:gone'],
+    })
+    await h.controller.applyDeletions([...(held?.there ?? []), ...(held?.here ?? []).slice(0, 1)])
+    expect(confirmed.at(-1)).toEqual([['x'], ['gone']])
+  })
+
+  it('takes decisions kept in the old form for chats only', async () => {
+    const storage = new Map([['chatbox-lan-sync', JSON.stringify({ kept: { here: ['x'], there: [] } })]])
+    const h = setup({ storage })
+    let character = false
+    h.client.sync = async () =>
+      emptyResult({
+        needsConfirmation: { here: ['x'], there: [] },
+        characters: part({ needsConfirmation: character ? { here: ['x'], there: [] } : null }),
+      })
+    await h.controller.start()
+    await wait()
+    expect(h.state().asking).toBe(false)
+    character = true
+    h.setActive(false)
+    h.setActive(true)
+    await wait()
+    expect(h.state().asking).toBe(true)
+  })
+
+  it('keeps what was held of a kind that a cut run did not reach', async () => {
+    const h = setup()
+    let result = emptyResult({ characters: part({ needsConfirmation: { here: ['c'], there: [] } }) })
+    h.client.sync = async () => result
+    await h.controller.start()
+    await wait()
+    result = emptyResult({ status: 'interrupted', error: 'local', needsConfirmation: { here: ['x'], there: [] } })
+    await h.controller.syncNow()
+    expect(h.state().held?.here.map((item) => [item.kind, item.chatId])).toEqual([
+      ['chat', 'x'],
+      ['character', 'c'],
+    ])
   })
 })

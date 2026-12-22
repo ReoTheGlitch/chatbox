@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useMemo } from 'react'
 import * as remote from '@/packages/remote'
 import {
+  addMyCopilotIfMissing,
   addOrUpdateMyCopilot,
   type CopilotMemoryOwner,
   copilotMemoryOwnersAtom,
@@ -12,8 +13,10 @@ import {
   myCopilotsAtom,
   readCopilotMemoryEnabled,
   removeMyCopilot,
+  setMyCopilotStarred,
 } from '@/stores/copilotStore'
 import { useLanguage } from '@/stores/settingsStore'
+import type { CharacterSaveGuard } from '@/sync/open-editors'
 
 export function useMyCopilots() {
   const copilots = useAtomValue(myCopilotsAtom)
@@ -23,8 +26,19 @@ export function useMyCopilots() {
     return [...copilots.filter((item) => item.starred), ...copilots.filter((item) => !item.starred)]
   }, [copilots])
 
-  const addOrUpdate = (target: CopilotDetail) => {
-    addOrUpdateMyCopilot(target).catch((error) => console.error('useMyCopilots: failed to save copilot', error))
+  /** With a guard the caller is told of a failure and has to handle it; without one it is only logged. */
+  const addOrUpdate = (target: CopilotDetail, guard?: CharacterSaveGuard): Promise<void> => {
+    const saved = addOrUpdateMyCopilot(target, guard)
+    if (guard) return saved
+    return saved.catch((error) => console.error('useMyCopilots: failed to save copilot', error))
+  }
+
+  const addIfMissing = (target: CopilotDetail) => {
+    addMyCopilotIfMissing(target).catch((error) => console.error('useMyCopilots: failed to add copilot', error))
+  }
+
+  const setStarred = (id: string, starred: boolean) => {
+    setMyCopilotStarred(id, starred).catch((error) => console.error('useMyCopilots: failed to pin copilot', error))
   }
 
   const remove = (id: string) => {
@@ -34,6 +48,8 @@ export function useMyCopilots() {
   return {
     copilots: sortedCopilots,
     addOrUpdate,
+    addIfMissing,
+    setStarred,
     remove,
   }
 }

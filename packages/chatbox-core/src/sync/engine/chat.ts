@@ -1,11 +1,7 @@
 /** One chat on this device: read it, give it a version, plan it into a payload, execute a planned write. */
 import { v4 as uuid } from 'uuid'
-import {
-  SessionSyncConflictError,
-  SessionSyncCorruptRecordError,
-  type SessionSyncRead,
-  type SessionSyncStorePort,
-} from '../../ports/session-sync-store'
+import type { CopilotSyncStorePort } from '../../ports/copilot-sync-store'
+import type { SessionSyncRead, SessionSyncStorePort } from '../../ports/session-sync-store'
 import type { Session } from '../../types/session'
 import {
   CONTENT_FINGERPRINT_VERSION,
@@ -13,23 +9,35 @@ import {
   fingerprintSessionContent,
 } from '../content-fingerprint'
 import { isUntouchedStarterChat } from '../content-fingerprint-starter'
-import {
-  type ChatState,
-  type ChatWrite,
-  commitVersion,
-  isVersioned,
-  type StoredVersionRecord,
-  type VersionRecord,
-} from '../version-record'
-import { blobKind, parseSyncBlobKey, readBlob, type SyncBlobPort, syncBlobKey } from './blobs'
+import { type ChatState, type ChatWrite, commitVersion, isVersioned, type VersionRecord } from '../version-record'
+import { parseSyncBlobKey, type SyncBlobPort } from './blobs'
 import type { SyncChatAccess } from './chat-access'
-import { blobKeys, buildReplacement, decodeSnapshot, outgoingContent, SyncSkipChat, withKeys } from './content'
+import {
+  blobKeys,
+  buildReplacement,
+  checkIncomingContent,
+  decodeSnapshot,
+  outgoingContent,
+  SyncSkipChat,
+  withKeys,
+} from './content'
+import {
+  localiseKeys,
+  requireExpected,
+  retrying,
+  type SyncItemDevice,
+  type SyncListedItem,
+  skipReason,
+  type WriteOutcome,
+} from './device'
 import { DEFAULT_SYNC_LIMITS, type SyncChatPayload, type SyncLimits, type SyncSkipReason } from './protocol'
 
 export interface SyncDeviceOptions {
   access: SyncChatAccess
   /** This device's pictures and files. Without it no chat that has any can be read. */
   blobs?: SyncBlobPort
+  /** This device's characters. Without it they are left out of the sync. */
+  characters?: CopilotSyncStorePort
   /** The app's starter chats, every language together. */
   starters?: readonly Session[]
   newId?: () => string
@@ -48,36 +56,10 @@ export interface LoadedChat {
   starter: boolean
 }
 
-export interface WriteOutcome {
-  changed: boolean
-  deleted: boolean
-}
-
-const ATTEMPTS = 3
-
-export const isConflict = (error: unknown): boolean =>
-  error instanceof SessionSyncConflictError || error instanceof StaleWrite
-
-/** The chat is no longer what a write expects. */
-class StaleWrite extends Error {
-  readonly name = 'StaleWrite'
-}
-
-export function skipReason(error: unknown): SyncSkipReason {
-  if (error instanceof SyncSkipChat) return error.reason
-  if (error instanceof SessionSyncCorruptRecordError) return 'corrupt'
-  if (isConflict(error)) return 'conflict'
-  return 'failed'
-}
-
-const recordKey = (record: StoredVersionRecord | null): string =>
-  JSON.stringify(
-    !isVersioned(record)
-      ? record
-      : [record.hash, [...record.heads].sort(), [...record.history].sort(), [...record.merged].sort()]
-  )
-
-export class SyncDevice {
+export class SyncDevice implements SyncItemDevice<SessionSyncStorePort, LoadedChat, Session> {
+  readonly kind = 'chat'
+  readonly movesCopies = true
+  readonly retrying = retrying
   readonly access: SyncChatAccess
   readonly blobs: SyncBlobPort | undefined
   readonly limits: SyncLimits
@@ -94,6 +76,27 @@ export class SyncDevice {
     this.newId = options.newId ?? uuid
     this.now = options.now ?? Date.now
     this.limits = { ...DEFAULT_SYNC_LIMITS, ...options.limits }
+  }
+
+  async list(): Promise<SyncListedItem[]> {
+    return (await this.access.listChats()).map((entry) => {
+      const versioned = entry.recordState === 'versioned' ? entry : null
+      return {
+        id: entry.sessionId,
+        recordState: entry.recordState,
+        heads: versioned?.heads ?? [],
+        hash: versioned?.hash ?? null,
+        present: entry.rowState === 'present',
+      }
+    })
+  }
+
+  checkIncoming(input: unknown, chatId: string, hash: string): Session {
+    return checkIncomingContent(input, chatId, hash, this.limits)
+  }
+
+  blobKeys(session: Session): string[] {
+    return blobKeys(session) ?? []
   }
 
   /** Runs `work` under the chat's lock; a busy chat is a skip. */
@@ -230,9 +233,7 @@ export class SyncDevice {
     allowDelete: boolean
   ): Promise<WriteOutcome> {
     const { read, state, session } = chat
-    if (state.hash !== write.expect.hash || recordKey(state.record) !== recordKey(write.expect.record)) {
-      throw new StaleWrite()
-    }
+    requireExpected(state, write)
     const chatId = state.chatId
     const next = 'reset' in write.record ? null : write.record.hash
     let change: Parameters<SessionSyncStorePort['apply']>[0]['change'] = { kind: 'keep' }
@@ -261,69 +262,19 @@ export class SyncDevice {
     return { changed: change.kind === 'replace', deleted: change.kind === 'delete' }
   }
 
-  /**
-   * Gives incoming content, which names its files by travelling keys, this device's keys for the chat it is
-   * about to replace. All its files are stored and protected on return.
-   */
+  /** Gives incoming content this device's keys for the chat it is about to replace. */
   private async localise(
     chat: LoadedChat,
     incoming: Session
   ): Promise<{ session: Session; resolve: ContentHashResolver }> {
     const wanted = blobKeys(incoming) ?? []
     if (!wanted.length) return { session: incoming, resolve: chat.resolve }
-    const unusable = new SyncSkipChat('attachments', chat.state.chatId)
-    const blobs = this.blobs
-    if (!blobs) throw unusable
-    const local = new Map<string, string>()
-    const hashes = new Map<string, string>()
-    for (const travelling of wanted) {
-      const parsed = parseSyncBlobKey(travelling)
-      if (!parsed) throw unusable
-      const key = await this.localKey(blobs, chat, parsed.kind, parsed.hash)
-      if (key === null) throw unusable
-      local.set(travelling, key)
-      hashes.set(key, parsed.hash)
-    }
-    blobs.protect([...hashes.keys()])
-    for (const key of hashes.keys()) if (!(await blobs.has(key))) throw unusable
+    // A `picture:` key of the app's chats is not written again.
+    const fixed = (key: string) => key.startsWith('picture:') || parseSyncBlobKey(key) !== null
+    const { local, hashes } = await localiseKeys(this.blobs, chat.state.chatId, wanted, chat.keys, fixed)
     return {
       session: withKeys(incoming, (key) => local.get(key)),
       resolve: (key) => hashes.get(key) ?? chat.resolve(key),
-    }
-  }
-
-  /** The key to store content of this kind under. Copies it there if needed; null if it is not here. */
-  private async localKey(
-    blobs: SyncBlobPort,
-    chat: LoadedChat,
-    kind: ReturnType<typeof blobKind>,
-    hash: string
-  ): Promise<string | null> {
-    for (const [key, own] of chat.keys) {
-      if (own === hash && blobKind(key) === kind && (await blobs.has(key))) return key
-    }
-    const found = await blobs.find(hash)
-    // Another chat's key only if its content never changes.
-    const fixed = found.find(
-      (key) => blobKind(key) === kind && (key.startsWith('picture:') || parseSyncBlobKey(key) !== null)
-    )
-    if (fixed !== undefined) return fixed
-    const target = syncBlobKey(kind, hash)
-    if (found.includes(target)) return target
-    const value = await readBlob(blobs, hash, found)
-    if (value === null) return null
-    await blobs.write(target, value, hash)
-    return target
-  }
-
-  /** Plans again while the chat keeps moving under the plan; then leaves it for the next sync. */
-  async retrying<T>(work: () => Promise<T>): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await work()
-      } catch (error) {
-        if (!isConflict(error) || attempt >= ATTEMPTS) throw error
-      }
     }
   }
 }
