@@ -80,7 +80,9 @@ export function skipReasonText(t: TFunction, reason: SyncSkipReason): string {
     case 'unresolved-attachments':
       return t('one of its files is missing')
     case 'attachments':
-      return t('contains pictures or files, not supported yet')
+      return t('a picture or file did not arrive, it will be tried again')
+    case 'attachment-too-large':
+      return t('it contains a file that is too large')
     case 'local-path':
       return t('it points to a file that only exists on one device')
     case 'hash-mismatch':

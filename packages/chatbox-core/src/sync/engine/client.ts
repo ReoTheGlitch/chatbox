@@ -2,10 +2,13 @@
 import type { Session } from '../../types/session'
 import { COPY_SEPARATOR, orderCopiesFirst, planPhoneApply, rootChatId } from '../clash-plan'
 import { buildRecord, buildWrite, compareVersions, type VersionRecord } from '../version-record'
-import { SyncDevice, type SyncDeviceOptions, skipReason } from './chat'
-import { checkIncomingContent, SyncSkipChat } from './content'
+import { parseSyncBlobKey, readBlob, type SyncBlobKind, syncBlobKey } from './blobs'
+import { type LoadedChat, SyncDevice, type SyncDeviceOptions, skipReason } from './chat'
+import { blobKeys, checkIncomingContent, SyncSkipChat } from './content'
 import {
   envelope,
+  MAX_BLOB_HASHES,
+  MAX_PIECE_CHARS,
   parseResponse,
   type SyncChatPayload,
   type SyncHead,
@@ -51,9 +54,27 @@ export interface SyncResult {
   needsConfirmation: { here: string[]; there: string[] } | null
 }
 
+/** Pictures and files finished, and their characters moved, in this run, both directions. */
+export interface SyncProgress {
+  files: number
+  chars: number
+}
+
+export interface SyncRunOptions {
+  confirmedDeletions?: readonly string[]
+  onProgress?: (progress: SyncProgress) => void
+}
+
 export interface SyncClient {
   /** Never throws. A call made while a sync runs waits for it. */
-  sync(send: SyncSend, options?: { confirmedDeletions?: readonly string[] }): Promise<SyncResult>
+  sync(send: SyncSend, options?: SyncRunOptions): Promise<SyncResult>
+}
+
+/** One sync run's file transfers. */
+interface Transfers extends SyncProgress {
+  /** Hashes the PC has. */
+  onPc: Set<string>
+  moved(chars: number, files?: number): void
 }
 
 class SyncStopped extends Error {
@@ -99,8 +120,109 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       return record && { chat, record }
     })
 
+  /** One entry per content, with the kind of a key that names it. */
+  function namedBlobs(content: Session): Map<string, SyncBlobKind> {
+    const named = new Map<string, SyncBlobKind>()
+    for (const key of blobKeys(content) ?? []) {
+      const parsed = parseSyncBlobKey(key)
+      if (parsed) named.set(parsed.hash, parsed.kind)
+    }
+    return named
+  }
+
+  const pieceChars = () => Math.min(device.limits.pieceChars, MAX_PIECE_CHARS)
+
+  async function upload(
+    send: SyncSend,
+    chatId: string,
+    { hash, kind }: { hash: string; kind: SyncBlobKind },
+    value: string,
+    run: Transfers
+  ): Promise<void> {
+    let offset = 0
+    // Enough to send everything twice. A PC that does not advance ends the sync instead of looping.
+    for (let left = 2 * Math.ceil(value.length / pieceChars()) + 4; left > 0; left--) {
+      const data = value.slice(offset, offset + pieceChars())
+      const request = { type: 'blob-put' as const, hash, kind, total: value.length, offset, data }
+      const answer = await ask(send, request, 'blob-put')
+      if (answer.hash !== hash) throw new SyncStopped('interrupted', 'invalid-response')
+      if (answer.status === 'refused') throw new SyncSkipChat('attachments', chatId, 'pc')
+      run.moved(data.length, answer.status === 'stored' ? 1 : 0)
+      if (answer.status === 'stored') return
+      offset = Math.min(answer.received, value.length)
+    }
+    throw new SyncStopped('interrupted', 'transport')
+  }
+
+  /** Sends the PC the files of a chat that it lacks. */
+  async function sendFiles(send: SyncSend, chat: LoadedChat, content: Session, run: Transfers): Promise<void> {
+    const chatId = chat.state.chatId
+    const named = namedBlobs(content)
+    const wanted = [...named.keys()].filter((hash) => !run.onPc.has(hash))
+    for (let start = 0; start < wanted.length; start += MAX_BLOB_HASHES) {
+      const batch = wanted.slice(start, start + MAX_BLOB_HASHES)
+      const { missing } = await ask(send, { type: 'blobs', hashes: batch }, 'blobs')
+      const lacking = new Set(missing)
+      for (const hash of batch) {
+        if (lacking.has(hash)) {
+          const own = [...chat.keys].filter(([, held]) => held === hash).map(([key]) => key)
+          const value = device.blobs ? await readBlob(device.blobs, hash, own) : null
+          if (value === null) throw new SyncSkipChat('unresolved-attachments', chatId)
+          if (value.length > device.limits.blobChars) throw new SyncSkipChat('attachment-too-large', chatId)
+          await upload(send, chatId, { hash, kind: named.get(hash) as SyncBlobKind }, value, run)
+        }
+        run.onPc.add(hash)
+      }
+    }
+  }
+
+  /** Fetches one file, checks it and stores it under its travelling key. */
+  async function download(send: SyncSend, chatId: string, key: string, hash: string, run: Transfers): Promise<void> {
+    const blobs = device.blobs
+    if (!blobs) throw new SyncSkipChat('attachments', chatId)
+    // Once more if what arrives is not the file asked for.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const pieces: string[] = []
+      let received = 0
+      let total: number | null = null
+      for (;;) {
+        const answer = await ask(send, { type: 'blob-get', hash, offset: received }, 'blob-get')
+        if (answer.hash !== hash) throw new SyncStopped('interrupted', 'invalid-response')
+        if (answer.total === null) throw new SyncSkipChat('unresolved-attachments', chatId, 'pc')
+        if (answer.total > device.limits.blobChars) throw new SyncSkipChat('attachment-too-large', chatId)
+        total ??= answer.total
+        if (answer.total !== total || answer.offset !== received || received + answer.data.length > total) break
+        if (answer.data.length === 0 && received < total) throw new SyncStopped('interrupted', 'transport')
+        pieces.push(answer.data)
+        received += answer.data.length
+        run.moved(answer.data.length)
+        if (received < total) continue
+        const value = pieces.join('')
+        if ((await blobs.hash(value)) !== hash) break
+        blobs.protect([key])
+        await blobs.write(key, value, hash)
+        run.moved(0, 1)
+        return
+      }
+    }
+    throw new SyncSkipChat('attachments', chatId)
+  }
+
+  /** Makes sure the files of an incoming chat are stored here, before any lock is taken. */
+  async function fetchFiles(send: SyncSend, chatId: string, content: Session, run: Transfers): Promise<void> {
+    for (const [hash, kind] of namedBlobs(content)) {
+      const found = (await device.blobs?.find(hash)) ?? []
+      if (found.length) {
+        device.blobs?.protect(found)
+      } else {
+        await download(send, chatId, syncBlobKey(kind, hash), hash, run)
+        run.onPc.add(hash)
+      }
+    }
+  }
+
   /** Takes over one chat of the PC's answer under one lock. */
-  function apply(payload: SyncChatPayload, allowDelete: boolean) {
+  async function apply(send: SyncSend, payload: SyncChatPayload, allowDelete: boolean, run: Transfers) {
     const { chatId, record: theirs } = payload
     let content: Session | null = null
     const incoming = (): Session => {
@@ -110,9 +232,10 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
         const reason = payload.withheld === 'same' ? 'conflict' : (payload.withheld ?? 'invalid-content')
         throw new SyncSkipChat(reason, chatId)
       }
-      content = checkIncomingContent(payload.content, chatId, theirs.hash, device.resolve, device.limits)
+      content = checkIncomingContent(payload.content, chatId, theirs.hash, device.limits)
       return content
     }
+    if (payload.content !== null) await fetchFiles(send, chatId, incoming(), run)
     return device.retrying(() =>
       device.run(chatId, async (store) => {
         const chat = await device.load(store, chatId)
@@ -167,7 +290,12 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     return { allowed, held: new Set([...held(here), ...held(there)]) }
   }
 
-  async function exchange(send: SyncSend, confirmed: ReadonlySet<string>, result: SyncResult): Promise<void> {
+  async function exchange(
+    send: SyncSend,
+    confirmed: ReadonlySet<string>,
+    result: SyncResult,
+    run: Transfers
+  ): Promise<void> {
     const failed = await device.commitAll()
     const response = await ask(send, { type: 'heads' }, 'heads')
 
@@ -195,10 +323,21 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     )
     const deletions = await countDeletions(send, mine, theirs, confirmed, result)
 
-    // Copies that may apply next time: until they do, the chat they came from is not replaced.
+    const here = new Set(
+      (await device.access.listChats()).filter((entry) => entry.rowState === 'present').map((entry) => entry.sessionId)
+    )
+    // Copies this device lacks and may get next time: until then, the chat they came from is not replaced.
     const waiting = new Set<string>()
     const transient = (reason: SyncSkipReason) =>
-      reason.startsWith('busy:') || reason === 'failed' || reason === 'conflict'
+      reason.startsWith('busy:') || reason === 'failed' || reason === 'conflict' || reason === 'attachments'
+    /** Records a chat skipped while working on it. A stopped sync goes on up. */
+    const skip = (chatId: string, error: unknown) => {
+      if (error instanceof SyncStopped) throw error
+      const reason = skipReason(error)
+      const side = (error instanceof SyncSkipChat && error.side) || 'phone'
+      result.skipped.push({ chatId, side, reason })
+      if (transient(reason) && !here.has(chatId)) waiting.add(chatId)
+    }
     for (const chatId of differing) {
       if (deletions.held.has(chatId)) continue
       const allowDelete = deletions.allowed.has(chatId)
@@ -207,13 +346,24 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
         continue
       }
       let payload: SyncChatPayload | null = null
+      /** Why a file of this chat stays here. The PC may not need it. */
+      let unsent: SyncSkipChat | null = null
       try {
         const current = await committed(chatId)
-        if (current) payload = device.payload(current.chat, current.record)
+        if (current) {
+          payload = device.payload(current.chat, current.record)
+          if (payload.content !== null) {
+            try {
+              await sendFiles(send, current.chat, payload.content as Session, run)
+            } catch (error) {
+              if (!(error instanceof SyncSkipChat)) throw error
+              unsent = error
+              payload = { chatId, record: current.record, content: null, withheld: 'attachments' }
+            }
+          }
+        }
       } catch (error) {
-        const reason = skipReason(error)
-        result.skipped.push({ chatId, side: 'phone', reason })
-        if (transient(reason)) waiting.add(chatId)
+        skip(chatId, error)
         continue
       }
       const answer = await ask(send, { type: 'chat', chatId, allowDelete, mine: payload }, 'chat')
@@ -221,7 +371,14 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       result.sent.push(...answer.changed)
       result.deletedThere.push(...answer.deleted)
       result.copies.push(...answer.copies)
-      result.skipped.push(...answer.skipped.map((skip) => ({ ...skip, side: 'pc' as const })))
+      for (const entry of answer.skipped) {
+        // The PC did need the file: say why it did not get it.
+        if (unsent && entry.chatId === chatId && entry.reason === 'unresolved-attachments') {
+          result.skipped.push({ chatId, side: unsent.side ?? 'phone', reason: unsent.reason })
+        } else {
+          result.skipped.push({ ...entry, side: 'pc' })
+        }
+      }
 
       const family = rootChatId(chatId)
       for (const incoming of answer.chats) {
@@ -231,14 +388,12 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
           throw new SyncStopped('interrupted', 'invalid-response')
         }
         try {
-          const outcome = await apply(incoming, id === chatId && allowDelete)
+          const outcome = await apply(send, incoming, id === chatId && allowDelete, run)
           if (outcome?.changed) result.received.push(id)
           if (outcome?.deleted) result.deletedHere.push(id)
           waiting.delete(id)
         } catch (error) {
-          const reason = skipReason(error)
-          result.skipped.push({ chatId: id, side: 'phone', reason })
-          if (transient(reason)) waiting.add(id)
+          skip(id, error)
           if (id !== chatId) {
             result.skipped.push({ chatId, side: 'phone', reason: 'copy-first' })
             break
@@ -248,7 +403,21 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     }
   }
 
-  async function once(send: SyncSend, confirmedDeletions: readonly string[]): Promise<SyncResult> {
+  async function once(send: SyncSend, { confirmedDeletions = [], onProgress }: SyncRunOptions): Promise<SyncResult> {
+    const run: Transfers = {
+      files: 0,
+      chars: 0,
+      onPc: new Set(),
+      moved(chars, files = 0) {
+        run.chars += chars
+        run.files += files
+        try {
+          onProgress?.({ files: run.files, chars: run.chars })
+        } catch {
+          // Showing progress must not break a sync.
+        }
+      },
+    }
     const result: SyncResult = {
       status: 'complete',
       error: null,
@@ -261,7 +430,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       needsConfirmation: null,
     }
     try {
-      await exchange(send, new Set(confirmedDeletions), result)
+      await exchange(send, new Set(confirmedDeletions), result, run)
     } catch (error) {
       result.status = error instanceof SyncStopped ? error.status : 'interrupted'
       result.error = error instanceof SyncStopped ? error.code : 'local'
@@ -271,8 +440,8 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
 
   let queue: Promise<unknown> = Promise.resolve()
   return {
-    sync(send, { confirmedDeletions = [] } = {}) {
-      const result = queue.then(() => once(send, confirmedDeletions))
+    sync(send, options = {}) {
+      const result = queue.then(() => once(send, options))
       queue = result
       return result
     },

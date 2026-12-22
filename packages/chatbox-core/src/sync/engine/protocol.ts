@@ -6,8 +6,14 @@
 import { z } from 'zod'
 import { CONTENT_FINGERPRINT_VERSION } from '../content-fingerprint'
 import { parseVersionRecord, VERSION_RECORD_LIMITS, type VersionRecord } from '../version-record'
+import { BLOB_HASH_PATTERN, type SyncBlobKind } from './blobs'
 
-export const SYNC_PROTOCOL = 1
+export const SYNC_PROTOCOL = 2
+
+/** Hashes in one `blobs` request. */
+export const MAX_BLOB_HASHES = 1_000
+/** UTF-16 units of a file in one message. */
+export const MAX_PIECE_CHARS = 1_000_000
 
 export interface SyncLimits {
   /** Chats in one heads exchange. */
@@ -17,6 +23,10 @@ export interface SyncLimits {
   /** Characters of all strings and keys in one chat. */
   chars: number
   depth: number
+  /** UTF-16 units of one picture or file. */
+  blobChars: number
+  /** UTF-16 units sent in one piece; at most `MAX_PIECE_CHARS`. */
+  pieceChars: number
 }
 
 export const DEFAULT_SYNC_LIMITS: SyncLimits = {
@@ -24,6 +34,8 @@ export const DEFAULT_SYNC_LIMITS: SyncLimits = {
   nodes: 3_000_000,
   chars: 64 * 1024 * 1024,
   depth: 200,
+  blobChars: 128 * 1024 * 1024,
+  pieceChars: MAX_PIECE_CHARS,
 }
 
 export type SyncSkipReason =
@@ -38,8 +50,9 @@ export type SyncSkipReason =
   | 'corrupt'
   | 'damaged'
   | 'unresolved-attachments'
-  /** Attachments are not transferred yet. */
+  /** A picture or file could not be transferred or stored. */
   | 'attachments'
+  | 'attachment-too-large'
   /** A storage key starting with `local:`. */
   | 'local-path'
   | 'hash-mismatch'
@@ -64,6 +77,7 @@ export const SKIP_REASONS = [
   'damaged',
   'unresolved-attachments',
   'attachments',
+  'attachment-too-large',
   'local-path',
   'hash-mismatch',
   'id-mismatch',
@@ -89,9 +103,10 @@ export interface SyncHead {
 export interface SyncChatPayload {
   chatId: string
   record: VersionRecord
-  /** The whole chat without device-only fields. Null for a deleted chat, or when `withheld` says why. */
+  /** The whole chat without device-only fields, files under travelling keys. Null for a deleted chat, or when `withheld` says why. */
   content: unknown
-  withheld?: 'same' | 'attachments' | 'local-path'
+  /** `attachments`: the phone cannot send a file of this chat. */
+  withheld?: 'same' | 'local-path' | 'attachments'
 }
 
 export type SyncRequest =
@@ -99,6 +114,10 @@ export type SyncRequest =
   /** The full record of one chat, to tell whether a deletion would really be applied. */
   | { type: 'record'; chatId: string }
   | { type: 'chat'; chatId: string; allowDelete: boolean; mine: SyncChatPayload | null }
+  /** Which of these files does the PC lack? */
+  | { type: 'blobs'; hashes: string[] }
+  | { type: 'blob-put'; hash: string; kind: SyncBlobKind; total: number; offset: number; data: string }
+  | { type: 'blob-get'; hash: string; offset: number }
 
 export type SyncResponse =
   | { type: 'heads'; chats: SyncHead[]; skipped: SyncSkip[] }
@@ -114,6 +133,11 @@ export type SyncResponse =
       copies: string[]
       skipped: SyncSkip[]
     }
+  | { type: 'blobs'; missing: string[] }
+  /** `received`: the next offset the PC expects. */
+  | { type: 'blob-put'; hash: string; status: 'more' | 'stored' | 'refused'; received: number }
+  /** `total` is null if the PC cannot read the file. */
+  | { type: 'blob-get'; hash: string; total: number | null; offset: number; data: string }
   | { type: 'error'; code: 'incompatible' | 'invalid-request' | 'too-many-chats' | 'failed' }
 
 export type SyncMessage<T> = T & { protocol: typeof SYNC_PROTOCOL; fingerprint: string }
@@ -142,8 +166,13 @@ const payload = z.strictObject({
   chatId,
   record: versionRecord,
   content: z.unknown(),
-  withheld: z.enum(['same', 'attachments', 'local-path']).optional(),
+  withheld: z.enum(['same', 'local-path', 'attachments']).optional(),
 })
+
+const blobHash = z.string().regex(BLOB_HASH_PATTERN)
+const blobHashes = z.array(blobHash).max(MAX_BLOB_HASHES)
+const size = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+const piece = z.string().max(MAX_PIECE_CHARS)
 
 const version = { protocol: z.literal(SYNC_PROTOCOL), fingerprint: z.literal(CONTENT_FINGERPRINT_VERSION) }
 
@@ -157,6 +186,17 @@ const requestSchema = z.discriminatedUnion('type', [
     allowDelete: z.boolean(),
     mine: payload.nullable(),
   }),
+  z.strictObject({ ...version, type: z.literal('blobs'), hashes: blobHashes }),
+  z.strictObject({
+    ...version,
+    type: z.literal('blob-put'),
+    hash: blobHash,
+    kind: z.enum(['picture', 'tool-result', 'file']),
+    total: size,
+    offset: size,
+    data: piece,
+  }),
+  z.strictObject({ ...version, type: z.literal('blob-get'), hash: blobHash, offset: size }),
 ])
 
 function responseSchema(limits: SyncLimits) {
@@ -188,6 +228,22 @@ function responseSchema(limits: SyncLimits) {
       deleted: ids,
       copies: ids,
       skipped,
+    }),
+    z.strictObject({ ...version, type: z.literal('blobs'), missing: blobHashes }),
+    z.strictObject({
+      ...version,
+      type: z.literal('blob-put'),
+      hash: blobHash,
+      status: z.enum(['more', 'stored', 'refused']),
+      received: size,
+    }),
+    z.strictObject({
+      ...version,
+      type: z.literal('blob-get'),
+      hash: blobHash,
+      total: size.nullable(),
+      offset: size,
+      data: piece,
     }),
     z.strictObject({
       ...version,

@@ -1,6 +1,7 @@
 import NiceModal from '@ebay/nice-modal-react'
 import { Alert, Button, Switch, Text, Textarea } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
+import { formatFileSize } from '@shared/utils'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SettingRow, SettingsSection } from '@/components/settings/SettingsLayout'
@@ -54,6 +55,14 @@ export function ClientSyncSettings() {
               </Button>
             }
           />
+          {client.running && client.progress && client.progress.chars > 0 && (
+            <Text size="sm" c="chatbox-secondary" className="px-4 py-3" role="status">
+              {t('Files: {{count}}, {{size}}', {
+                count: client.progress.files,
+                size: formatFileSize(client.progress.chars),
+              })}
+            </Text>
+          )}
           <SettingRow
             label={t('Sync automatically')}
             description={t('When the app opens, when you return to it, and shortly after your chats change.')}

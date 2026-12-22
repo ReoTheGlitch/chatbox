@@ -1,4 +1,5 @@
 /** Invented devices on the in-memory stores, with the app's normal edits, for the engine tests. */
+import { createHash } from 'node:crypto'
 import { convertLegacyTreeToRowFormat, legacyActiveThreadId } from '../../application/session/compatibility/row-format'
 import { InMemorySessionRowStore } from '../../persistence/memory-session-row-store'
 import {
@@ -11,12 +12,99 @@ import type { SessionSyncStorePort } from '../../ports/session-sync-store'
 import { encodeSessionTree } from '../../session/session-tree/encode'
 import type { Message, Session } from '../../types/session'
 import { fingerprintSessionContent } from '../content-fingerprint'
+import type { SyncBlobPort } from './blobs'
 import type { SyncBusyReason, SyncChatAccess } from './chat-access'
 import { createSyncClient, type SyncClient, type SyncClientOptions, type SyncResult, type SyncSend } from './client'
-import { decodeSnapshot } from './content'
+import { blobKeys, decodeSnapshot } from './content'
 import { createSyncHost, type SyncHost } from './host'
 
 export const noBlobs = () => undefined
+
+export const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex')
+
+/** The app's blob storage: hashes are remembered until a key is written or forgotten. */
+export class MemoryBlobs implements SyncBlobPort {
+  files = new Map<string, string>()
+  remembered = new Map<string, string>()
+  readonly protected = new Set<string>()
+  readonly broken = new Set<string>()
+  /** Times a file's content was read. */
+  reads = 0
+
+  /** A write by the app. */
+  put(key: string, value: string) {
+    this.files.set(key, value)
+    this.remembered.delete(key)
+    this.broken.delete(key)
+  }
+
+  /** Damage: the remembered hash stays. */
+  lose(key: string) {
+    this.files.delete(key)
+  }
+
+  corrupt(key: string, value: string) {
+    this.files.set(key, value)
+  }
+
+  /** The clean-up job: removes what no chat names and nothing protects. */
+  clean(referenced: ReadonlySet<string>) {
+    for (const key of this.files.keys()) {
+      if (!referenced.has(key) && !this.protected.has(key)) this.files.delete(key)
+    }
+  }
+
+  hashes(keys: readonly string[]) {
+    const result = new Map<string, string>()
+    for (const key of keys) {
+      if (key.startsWith('local:')) throw new Error('a local: key was asked for')
+      const value = this.files.get(key)
+      if (!this.remembered.has(key) && value !== undefined) {
+        this.reads += 1
+        this.remembered.set(key, sha(value))
+      }
+      const hash = this.remembered.get(key)
+      if (hash) result.set(key, hash)
+    }
+    return Promise.resolve(result)
+  }
+
+  has(key: string) {
+    return Promise.resolve(this.files.has(key) && !this.broken.has(key))
+  }
+
+  read(key: string) {
+    this.reads += 1
+    return Promise.resolve(this.broken.has(key) ? null : (this.files.get(key) ?? null))
+  }
+
+  find(hash: string) {
+    const keys = [...this.remembered].filter(
+      ([key, held]) => held === hash && this.files.has(key) && !this.broken.has(key)
+    )
+    return Promise.resolve(keys.map(([key]) => key))
+  }
+
+  hash(value: string) {
+    return Promise.resolve(sha(value))
+  }
+
+  write(key: string, value: string, hash: string) {
+    if (hash !== sha(value)) throw new Error('unchecked write')
+    this.files.set(key, value)
+    this.broken.delete(key)
+    this.remembered.set(key, hash)
+    return Promise.resolve()
+  }
+
+  damaged(key: string, hash: string) {
+    if (this.remembered.get(key) === hash) this.broken.add(key)
+  }
+
+  protect(keys: readonly string[]) {
+    for (const key of keys) this.protected.add(key)
+  }
+}
 
 export const message = (id: string, text: string, role: 'user' | 'assistant' = 'user'): Message => ({
   id,
@@ -44,11 +132,16 @@ function encode(session: Session, activeThreadId?: string) {
 interface DeviceImage {
   chats: { sessionId: string; revision: number; snapshot: SessionRowSnapshot | null }[]
   data: InMemorySessionSyncData
+  files: Map<string, string>
+  remembered: Map<string, string>
 }
 
 export class Device {
   rows = new InMemorySessionRowStore()
   sync = new InMemorySessionSyncStore(this.rows)
+  readonly blobs = new MemoryBlobs()
+  /** Chats the sync stored while one of their files could not be read. */
+  readonly broken: string[] = []
   readonly busy = new Map<string, SyncBusyReason>()
   /** Calls of `readForSync` that returned chat content. */
   contentReads = 0
@@ -103,7 +196,13 @@ export class Device {
         if (read.state === 'present') this.contentReads += 1
         return read
       },
-      apply: (request) => sync.apply(request),
+      apply: async (request) => {
+        const result = await sync.apply(request)
+        if (request.change.kind === 'replace' && !(await this.readable(request.sessionId))) {
+          this.broken.push(request.sessionId)
+        }
+        return result
+      },
       markChecked: (request) => sync.markChecked(request),
       listChats: () => sync.listChats(),
       listRecovery: () => sync.listRecovery(),
@@ -114,6 +213,22 @@ export class Device {
     }
   }
 
+  /** The app restarted: what it held in memory is gone. */
+  restart() {
+    this.engines = null
+    this.blobs.protected.clear()
+  }
+
+  /** Every blob key any stored chat names. */
+  async referenced(): Promise<Set<string>> {
+    return new Set((await this.all()).flatMap((session) => blobKeys(session) ?? []))
+  }
+
+  private async readable(chatId: string) {
+    const session = await this.get(chatId)
+    return !!session && (blobKeys(session) ?? []).every((key) => this.blobs.files.has(key))
+  }
+
   revive() {
     this.dead = false
     this.fuse = Number.POSITIVE_INFINITY
@@ -122,6 +237,7 @@ export class Device {
   engine() {
     const options = {
       access: this.access,
+      blobs: this.blobs,
       newId: (() => {
         let next = 0
         return () => `${this.name}-${this.applies}-${next++}-${Math.random().toString(36).slice(2, 8)}`
@@ -181,11 +297,14 @@ export class Device {
     )
   }
 
-  /** Chat id to content fingerprint. */
+  /** Chat id to content fingerprint, by what its files really hold. */
   async view(): Promise<Record<string, string>> {
     const view: Record<string, string> = {}
     for (const session of await this.all()) {
-      const result = fingerprintSessionContent(session, noBlobs)
+      const result = fingerprintSessionContent(session, (key) => {
+        const value = this.blobs.files.get(key)
+        return value === undefined ? undefined : sha(value)
+      })
       view[session.id] = result.ok ? result.fingerprint : result.reason
     }
     return view
@@ -202,11 +321,14 @@ export class Device {
         snapshot: await this.rows.readSnapshot(entry.sessionId),
       })
     }
-    return structuredClone({ chats, data: this.sync.data })
+    const { files, remembered } = this.blobs
+    return structuredClone({ chats, data: this.sync.data, files, remembered })
   }
 
   async restore(image: DeviceImage) {
-    const { chats, data } = structuredClone(image)
+    const { chats, data, files, remembered } = structuredClone(image)
+    this.blobs.files = files
+    this.blobs.remembered = remembered
     this.rows = new InMemorySessionRowStore()
     for (const { sessionId, revision, snapshot } of chats) {
       if (snapshot) await this.rows.writeRows(snapshot)

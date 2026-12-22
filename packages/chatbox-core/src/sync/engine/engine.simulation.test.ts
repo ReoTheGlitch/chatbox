@@ -5,8 +5,9 @@
  * SYNC_ENGINE_SEEDS sets the number of histories (default 30), SYNC_ENGINE_START the first seed (default 1).
  */
 import { describe, expect, it } from 'vitest'
-import type { Session } from '../../types/session'
+import type { Message, Session } from '../../types/session'
 import type { SyncResult, SyncSend } from './client'
+import { blobKeys } from './content'
 import { chat, Device, message, wire } from './engine.test-support'
 
 const SEEDS = Number(process.env.SYNC_ENGINE_SEEDS ?? 30)
@@ -26,14 +27,28 @@ function random(seed: number) {
 /** Every message text starts with `tok`, so it can be followed wherever it goes. */
 const tokens = (value: unknown): string[] => JSON.stringify(value).match(/tok\d+/g) ?? []
 
-const stats = { syncs: 0, copies: 0, deletions: 0, skipped: 0, interrupted: 0, ops: 0, restores: 0, imports: 0 }
+const stats = {
+  syncs: 0,
+  copies: 0,
+  deletions: 0,
+  skipped: 0,
+  interrupted: 0,
+  ops: 0,
+  restores: 0,
+  imports: 0,
+  pictures: 0,
+}
 
 async function history(seed: number) {
   const next = random(seed)
   const chance = (p: number) => next() < p
   const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]
   const devices = ['pc', 'p1', 'p2'].map(
-    (name) => new Device(name, { deletionLimits: { max: 1_000, share: 1, shareFloor: 1_000 } })
+    (name) =>
+      new Device(name, {
+        deletionLimits: { max: 1_000, share: 1, shareFloor: 1_000 },
+        limits: { pieceChars: 7 },
+      })
   )
   const [pc, ...phones] = devices
   let counter = 0
@@ -44,11 +59,42 @@ async function history(seed: number) {
   /** A cloned phone carries the other's permissions with it, so only the others are checked for that. */
   const cloned = new Set<Device>()
   const backups = new Map<string, Awaited<ReturnType<Device['image']>>>()
-  const exported = new Map<string, Session[]>()
+  const exported = new Map<string, { session: Session; files: [string, string][] }[]>()
+  /** Keys repeat between devices, with other content. */
+  const keyCounts = new Map<Device, number>()
   const token = () => {
     const value = `tok${++counter}`
     written.add(value)
     return value
+  }
+
+  /** A new picture or file, sometimes one that exists already. */
+  function attach(device: Device, target: Message) {
+    const kind = pick(['picture', 'file', 'tool-result'])
+    let n = keyCounts.get(device) ?? 0
+    let key: string
+    do key = `${kind}:k${++n}`
+    while (device.blobs.files.has(key) || device.blobs.remembered.has(key))
+    keyCounts.set(device, n)
+    const content = chance(0.3) ? `shared 图片 😀 ${Math.floor(next() * 3)}` : `picture 😀 ${++counter} `.repeat(3)
+    device.blobs.put(key, chance(0.05) ? '' : content)
+    stats.pictures++
+    if (kind === 'picture') target.contentParts = [...target.contentParts, { type: 'image', storageKey: key }]
+    else if (kind === 'file') {
+      target.files = [...(target.files ?? []), { id: key, name: `f${n}`, fileType: 't', storageKey: key }]
+    } else {
+      target.contentParts = [
+        ...target.contentParts,
+        {
+          type: 'tool-call',
+          state: 'result',
+          toolCallId: `c${counter}`,
+          toolName: 'x',
+          args: {},
+          resultStorageKey: key,
+        },
+      ]
+    }
   }
 
   async function operate(device: Device, only?: string) {
@@ -58,7 +104,9 @@ async function history(seed: number) {
     if (only === undefined && (ids.length === 0 || (chats < 4 && chance(0.2)))) {
       const id = `${device.name}c${++chats}`
       const perm = { workingDirectories: [`/perm-${device.name}`] }
-      await device.save(chat(id, [message(`m${++counter}`, token())], { settings: perm }))
+      const first = message(`m${++counter}`, token())
+      if (chance(0.4)) attach(device, first)
+      await device.save(chat(id, [first], { settings: perm }))
       return
     }
     const id = only ?? pick(ids)
@@ -85,7 +133,9 @@ async function history(seed: number) {
         ]
         session.messages = []
       } else {
-        session.messages.push(message(`m${++counter}`, token()))
+        const added = message(`m${++counter}`, token())
+        if (chance(0.5)) attach(device, added)
+        session.messages.push(added)
       }
       session.settings = { ...session.settings, workingDirectories: [`/perm-${device.name}`] }
     })
@@ -108,12 +158,16 @@ async function history(seed: number) {
     const real = wire(pc, undefined)
     const send: SyncSend = async (request) => {
       const { type, chatId = '' } = request as { type: string; chatId?: string }
-      const key = `${phone.name}:${type}:${chatId}`
+      const key = `${phone.name}:${type}:${type.startsWith('blob') ? JSON.stringify(request) : chatId}`
       expect(JSON.stringify(request)).not.toContain('perm-')
       if (faults) {
         if (chance(0.01)) throw new Error('request lost')
         if (chance(0.08)) await operate(chance(0.5) ? pc : phone)
         if (chance(0.05)) await real(request)
+        if (chance(0.05)) {
+          const target = chance(0.5) ? pc : phone
+          target.blobs.clean(await target.referenced())
+        }
       }
       const response = await real(request)
       expect(JSON.stringify(response)).not.toContain('perm-')
@@ -154,12 +208,21 @@ async function history(seed: number) {
       }
     } else if (roll < 0.91) {
       backups.set(device.name, await device.image())
-      exported.set(device.name, await device.all())
+      exported.set(
+        device.name,
+        (await device.all()).map((session) => ({
+          session,
+          files: (blobKeys(session) ?? []).map((k): [string, string] => [k, device.blobs.files.get(k) as string]),
+        }))
+      )
     } else if (roll < 0.94) {
       const file = pick(exported.get(device.name) ?? [])
-      if (file) {
+      // A backup brings its files. A cloned phone may use a key for something else by now.
+      const fits = file?.files.every(([k, value]) => (device.blobs.files.get(k) ?? value) === value)
+      if (file && fits) {
         stats.imports++
-        await discard(device, () => device.importBackup(file))
+        for (const [k, value] of file.files) if (!device.blobs.files.has(k)) device.blobs.put(k, value)
+        await discard(device, () => device.importBackup(file.session))
       }
     } else if (roll < 0.98) {
       // A restore of its own backup, or for a phone a copy of the other phone.
@@ -177,11 +240,16 @@ async function history(seed: number) {
   const views = await Promise.all(devices.map((d) => d.view()))
   expect(views[1], 'p1 differs').toEqual(views[0])
   expect(views[2], 'p2 differs').toEqual(views[0])
+  // Equal views also mean equal file content; none may be unreadable.
+  expect(JSON.stringify(views[0])).not.toContain('unresolved')
+  for (const d of devices) expect(d.broken, `${d.name} stored a chat without its file`).toEqual([])
   for (const phone of phones) {
     pc.contentReads = phone.contentReads = 0
+    pc.blobs.reads = phone.blobs.reads = 0
     const again = await sync(phone, false)
     expect(again).toMatchObject({ status: 'complete', received: [], sent: [], copies: [], skipped: [] })
     expect([pc.contentReads, phone.contentReads]).toEqual([0, 0])
+    expect([pc.blobs.reads, phone.blobs.reads]).toEqual([0, 0])
   }
   for (const d of devices) {
     const have = new Set(tokens(await d.all()))
@@ -213,6 +281,7 @@ describe('sync engine under random histories', () => {
       expect(failures.slice(0, 5), `seeds ${START}..${last}`).toEqual([])
       expect(stats.copies).toBeGreaterThan(0)
       expect(stats.deletions).toBeGreaterThan(0)
+      expect(stats.pictures).toBeGreaterThan(0)
     },
     Math.max(30_000, SEEDS * 1_000)
   )

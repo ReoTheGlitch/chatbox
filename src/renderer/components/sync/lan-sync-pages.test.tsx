@@ -201,7 +201,7 @@ describe('sync page on the phone', () => {
       'Sent to the computer: 1',
       'kept as second chats: 1',
       'Deleted on the computer: 3',
-      'Holiday: contains pictures or files, not supported yet',
+      'Holiday: a picture or file did not arrive, it will be tried again',
     ]) {
       expect(result).toContain(line)
     }
@@ -213,6 +213,14 @@ describe('sync page on the phone', () => {
     await act(async () => void fireEvent.click(screen.getByTestId(TestId.sync.disconnect)))
     expect(mocks.client.unpair).toHaveBeenCalled()
     expect(screen.queryByTestId(TestId.sync.scan)).toBeNull()
+  })
+
+  test('shows the files transferred while a sync runs', () => {
+    client({ paired: true, running: true, progress: { files: 3, chars: 13_000_000 } })
+    draw(<LanSyncPage />)
+    expect(screen.getByRole('status').textContent).toBe('Files: 3, 12.4 MB')
+    act(() => client({ paired: true, running: true, progress: { files: 0, chars: 0 } }))
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   test('says that the PC removed this phone, and offers pairing again', () => {

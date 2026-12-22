@@ -1,5 +1,5 @@
 /** The current state of LAN sync in this window, for the screens. The controllers are the only writers. */
-import type { SyncSkipReason } from '@chatbox/core/sync/engine'
+import type { SyncProgress, SyncSkipReason } from '@chatbox/core/sync/engine'
 import type { LanSyncHostState } from '@shared/lan-sync/types'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
@@ -66,6 +66,8 @@ export interface LanSyncClientState {
   /** The PC removed this phone. */
   revoked: boolean
   running: boolean
+  /** Files transferred by the run under way. */
+  progress: SyncProgress | null
   pairing: boolean
   pairProblem: PairProblem | null
   problem: SyncProblem | null
@@ -87,6 +89,7 @@ export const initialClientState: LanSyncClientState = {
   autoSync: true,
   revoked: false,
   running: false,
+  progress: null,
   pairing: false,
   pairProblem: null,
   problem: null,

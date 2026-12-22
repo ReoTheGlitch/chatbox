@@ -9,10 +9,12 @@ import {
   commitVersion,
   compareVersions,
 } from '../version-record'
+import { parseSyncBlobKey, readBlob, syncBlobKey } from './blobs'
 import { type LoadedChat, SyncDevice, type SyncDeviceOptions, skipReason } from './chat'
-import { checkIncomingContent, SyncSkipChat } from './content'
+import { blobKeys, checkIncomingContent, SyncSkipChat } from './content'
 import {
   envelope,
+  MAX_PIECE_CHARS,
   parseRequest,
   type SyncChatPayload,
   type SyncHead,
@@ -24,6 +26,17 @@ import {
 
 type ChatRequest = Extract<SyncRequest, { type: 'chat' }>
 type ChatResponse = Extract<SyncResponse, { type: 'chat' }>
+type PutRequest = Extract<SyncRequest, { type: 'blob-put' }>
+type GetRequest = Extract<SyncRequest, { type: 'blob-get' }>
+
+/** Unfinished uploads kept at once; the oldest is dropped. */
+const MAX_UPLOADS = 4
+
+interface Upload {
+  total: number
+  received: number
+  pieces: string[]
+}
 
 export interface SyncHost {
   /** Answers one request. Never throws; requests are handled one at a time. */
@@ -32,6 +45,76 @@ export interface SyncHost {
 
 export function createSyncHost(options: SyncDeviceOptions): SyncHost {
   const device = new SyncDevice(options)
+  const { blobs, limits } = device
+  const uploads = new Map<string, Upload>()
+  /** The file being served, so it is read once. */
+  let serving: { hash: string; value: string } | null = null
+
+  async function missing(hashes: readonly string[]): Promise<SyncResponse> {
+    const lacking: string[] = []
+    for (const hash of new Set(hashes)) {
+      const found = (await blobs?.find(hash)) ?? []
+      // Kept until the chat that needs it arrives.
+      if (found.length) blobs?.protect(found)
+      else lacking.push(hash)
+    }
+    return { type: 'blobs', missing: lacking }
+  }
+
+  async function put({ hash, kind, total, offset, data }: PutRequest): Promise<SyncResponse> {
+    const answer = (status: 'more' | 'stored' | 'refused', received = 0): SyncResponse => {
+      if (status !== 'more') uploads.delete(hash)
+      return { type: 'blob-put', hash, status, received }
+    }
+    if (!blobs || total > limits.blobChars) return answer('refused')
+    const found = await blobs.find(hash)
+    if (found.length) {
+      blobs.protect(found)
+      return answer('stored', total)
+    }
+    if (offset === 0) {
+      uploads.delete(hash)
+      uploads.set(hash, { total, received: 0, pieces: [] })
+      if (uploads.size > MAX_UPLOADS) uploads.delete(uploads.keys().next().value as string)
+    }
+    const upload = uploads.get(hash)
+    if (!upload) return answer('more')
+    if (total !== upload.total || (offset === upload.received && offset + data.length > total)) return answer('refused')
+    if (offset !== upload.received) return answer('more', upload.received)
+    upload.pieces.push(data)
+    upload.received += data.length
+    if (upload.received < total) return answer('more', upload.received)
+    uploads.delete(hash)
+    const value = upload.pieces.join('')
+    if ((await blobs.hash(value)) !== hash) return answer('refused')
+    const key = syncBlobKey(kind, hash)
+    blobs.protect([key])
+    await blobs.write(key, value, hash)
+    return answer('stored', total)
+  }
+
+  async function get({ hash, offset }: GetRequest): Promise<SyncResponse> {
+    if (serving?.hash !== hash) {
+      serving = null
+      const value = blobs ? await readBlob(blobs, hash) : null
+      if (value === null) return { type: 'blob-get', hash, total: null, offset, data: '' }
+      serving = { hash, value }
+    }
+    const { value } = serving
+    const data = value.slice(offset, offset + Math.min(limits.pieceChars, MAX_PIECE_CHARS))
+    if (offset + data.length >= value.length) serving = null
+    return { type: 'blob-get', hash, total: value.length, offset, data }
+  }
+
+  /** Before anything is written for a chat: all its files must be here. */
+  async function requireFiles(chatId: string, content: Session): Promise<void> {
+    for (const key of blobKeys(content) ?? []) {
+      const hash = parseSyncBlobKey(key)?.hash
+      const found = hash && blobs ? await blobs.find(hash) : []
+      if (!found.length) throw new SyncSkipChat('attachments', chatId)
+      blobs?.protect(found)
+    }
+  }
 
   async function heads(): Promise<SyncResponse> {
     const skipped = await device.commitAll()
@@ -60,13 +143,19 @@ export function createSyncHost(options: SyncDeviceOptions): SyncHost {
     const incoming = (): Session => {
       if (content) return content
       if (mine.content === null || theirs.hash === null) {
-        throw new SyncSkipChat(mine.withheld === 'local-path' ? 'local-path' : 'attachments', chatId)
+        const reason =
+          mine.withheld === 'attachments'
+            ? 'unresolved-attachments'
+            : mine.withheld === 'local-path'
+              ? 'local-path'
+              : 'invalid-content'
+        throw new SyncSkipChat(reason, chatId)
       }
-      content = checkIncomingContent(mine.content, chatId, theirs.hash, device.resolve, device.limits)
+      content = checkIncomingContent(mine.content, chatId, theirs.hash, device.limits)
       return content
     }
     // Refuse a bad chat before anything is written for it.
-    if (mine.content !== null) incoming()
+    if (mine.content !== null) await requireFiles(chatId, incoming())
 
     const execute = (write: ChatWrite) =>
       device.run(write.chatId, async (store) => {
@@ -195,7 +284,11 @@ export function createSyncHost(options: SyncDeviceOptions): SyncHost {
     const parsed = parseRequest(input)
     if (!parsed.ok) return { type: 'error', code: parsed.code }
     const { request } = parsed
+    if (request.type !== 'blob-get') serving = null
     try {
+      if (request.type === 'blobs') return await missing(request.hashes)
+      if (request.type === 'blob-put') return await put(request)
+      if (request.type === 'blob-get') return await get(request)
       if (request.type === 'heads') return await heads()
       if (request.type === 'chat') return await chat(request)
       const { chatId } = request

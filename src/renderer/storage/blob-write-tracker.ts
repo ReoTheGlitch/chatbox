@@ -11,7 +11,50 @@
  * Content-addressed blob reuse (generation request definitions) calls
  * `trackBlobWrite()` without rewriting the blob, so a reused key re-enters the
  * in-flight window until its new session reference is persisted.
+ *
+ * Listeners learn of every write and delete, so that what is remembered about a
+ * file (sync's hashes) can be dropped. A write is reported before it starts and
+ * again when it has ended; a delete when it has ended.
  */
+
+export type BlobChange = 'write' | 'delete'
+/** May return a promise, which is waited for. */
+type BlobChangeListener = (key: string, change: BlobChange) => unknown
+
+const listeners = new Set<BlobChangeListener>()
+
+export function subscribeBlobChanges(listener: BlobChangeListener): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export const hasBlobChangeListeners = (): boolean => listeners.size > 0
+
+/** Never rejects: a listener that fails must not stop the file from being written. */
+export async function notifyBlobChange(key: string, change: BlobChange): Promise<void> {
+  await Promise.all(
+    [...listeners].map(async (listener) => {
+      try {
+        await listener(key, change)
+      } catch (error) {
+        console.error('A blob listener failed', error instanceof Error ? error.name : 'error')
+      }
+    })
+  )
+}
+
+/** Runs one write or delete and reports it. Without listeners it is passed through as it is. */
+export function reportBlobChange(key: string, change: BlobChange, run: () => Promise<void>): Promise<void> {
+  if (!hasBlobChangeListeners()) return run()
+  return (async () => {
+    if (change === 'write') await notifyBlobChange(key, change)
+    try {
+      await run()
+    } finally {
+      await notifyBlobChange(key, change)
+    }
+  })()
+}
 
 const recentBlobWrites = new Map<string, number>()
 

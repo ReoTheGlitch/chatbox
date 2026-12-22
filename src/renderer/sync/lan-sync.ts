@@ -1,7 +1,9 @@
 /** Creates the controller that fits this device and keeps it for the screens. */
 import { App } from '@capacitor/app'
+import type { SyncBlobPort } from '@chatbox/core/sync/engine'
 import { rendererApplication } from '@/app/renderer-application'
-import platform from '@/platform'
+import platform, { blobHashStorage } from '@/platform'
+import { subscribeBlobChanges, trackBlobWrite } from '@/storage/blob-write-tracker'
 import type { LanSyncClientController } from './client-controller'
 import type { LanSyncHostController } from './host-controller'
 import { lanSyncStore } from './lan-sync-store'
@@ -19,6 +21,22 @@ async function createAccess() {
   return createSyncChatAccess(platform.getSessionSyncStore())
 }
 
+let blobs: Promise<SyncBlobPort> | null = null
+
+/** One for the app run: it keeps what it has read. */
+function getBlobStore(): Promise<SyncBlobPort> {
+  blobs ??= import('./blob-store').then(({ createSyncBlobStore }) =>
+    createSyncBlobStore({
+      read: (key) => platform.getStoreBlob(key),
+      write: (key, value) => platform.setStoreBlob(key, value),
+      hashes: blobHashStorage,
+      subscribe: subscribeBlobChanges,
+      protect: trackBlobWrite,
+    })
+  )
+  return blobs
+}
+
 async function startHost(): Promise<void> {
   const api = window.electronAPI
   if (!api?.onLanSyncRequest) return
@@ -32,7 +50,7 @@ async function startHost(): Promise<void> {
         import('@chatbox/core/sync/engine'),
         import('./starters'),
       ])
-      return createSyncHost({ access: await createAccess(), starters: SYNC_STARTER_CHATS })
+      return createSyncHost({ access: await createAccess(), blobs: await getBlobStore(), starters: SYNC_STARTER_CHATS })
     },
     storageReady: () => rendererApplication.sessions.initialize(),
     onUnload: (callback) => {
@@ -77,7 +95,11 @@ async function startClient(): Promise<void> {
         import('@chatbox/core/sync/engine'),
         import('./starters'),
       ])
-      return createSyncClient({ access: await createAccess(), starters: SYNC_STARTER_CHATS })
+      return createSyncClient({
+        access: await createAccess(),
+        blobs: await getBlobStore(),
+        starters: SYNC_STARTER_CHATS,
+      })
     },
     chatName: async (chatId) => {
       await rendererApplication.sessions.initialize()

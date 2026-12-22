@@ -16,9 +16,16 @@ The page exists on the PC and on Android. The web version, iOS and HarmonyOS hav
 
 - At app start, on return to the app, and 4 seconds after the last change to a chat. "Sync now" does it at once.
 - After a failure it tries again after 30 seconds, 2, 5 and then every 15 minutes, without a message. The page shows what went wrong.
+- A finished sync that skipped a chat because a picture or file did not arrive is repeated with the same delays. A change on the phone does not wait for them.
 - In the background no new request is sent. A chat being written is finished.
 - What changes on the PC reaches the phone at the phone's next sync, not at once. The PC never calls the phone.
 - If the PC removed the phone, automatic sync stays off until it is paired again.
+
+## Pictures and files
+
+They sync with their chats, see [pictures and files](./lan-sync-attachments.md). While files are being transferred the page shows how many are finished and how much was moved, such as "Files: 3, 12.4 MB", updated at most four times a second. The size counts characters sent or received, so it is close to the bytes, not exact. The PC shows nothing.
+
+A skipped chat says why: a picture or file did not arrive (tried again), a file is too large, or a file is missing.
 
 ## Deletions
 
@@ -35,7 +42,7 @@ The automatic switch, "removed by the PC", deletions the user kept, and titles o
 
 ## Known limits
 
-- Chats with pictures or files are skipped and listed as skipped.
+- A chat with a file over the size limit is skipped every time.
 - A chat too large for one request stops the sync there each time, so chats after it are not reached.
 - A chat that is open in an editor waits for the next sync.
 - Most languages show the new texts in English. French and Simplified Chinese are translated.
@@ -44,7 +51,7 @@ The automatic switch, "removed by the PC", deletions the user kept, and titles o
 
 ## End-to-end test
 
-The production build of the PC app and the debug APK in an Android 14 emulator, driven through their real screens, with invented chats and a local stand-in for the AI server. Contents were compared in both databases, not by title.
+This run was made before pictures and files were synced; they have not been tried on the built apps. The production build of the PC app and the debug APK in an Android 14 emulator, driven through their real screens, with invented chats and a local stand-in for the AI server. Contents were compared in both databases, not by title.
 
 | Case | Result |
 |---|---|

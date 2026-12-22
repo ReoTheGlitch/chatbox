@@ -345,3 +345,73 @@ describe('what can go wrong', () => {
     expect(h.runs.total).toBe(1)
   })
 })
+
+describe('files', () => {
+  const skipped = (reason: 'attachments' | 'attachment-too-large') =>
+    emptyResult({ skipped: [{ chatId: 'a', side: 'phone', reason }] })
+
+  it('shows what was transferred, at most four times a second, and only while running', async () => {
+    const h = setup()
+    const shown: unknown[] = []
+    h.store.subscribe((now, before) => {
+      if (now.client.progress !== before.client.progress) shown.push(now.client.progress)
+    })
+    let release = () => {}
+    let report = (_files: number, _chars: number) => {}
+    h.client.sync = (_send, options) => {
+      report = (files, chars) => options?.onProgress?.({ files, chars })
+      return new Promise((resolve) => {
+        release = () => resolve(emptyResult())
+      })
+    }
+    await h.controller.start()
+    await wait()
+    report(1, 10)
+    report(1, 20)
+    report(2, 30)
+    expect(shown).toEqual([{ files: 1, chars: 10 }])
+    await wait(250)
+    expect(shown).toEqual([
+      { files: 1, chars: 10 },
+      { files: 2, chars: 30 },
+    ])
+    report(3, 40)
+    release()
+    await wait(1_000)
+    expect(h.state().progress).toBeNull()
+    expect(shown.at(-1)).toBeNull()
+  })
+
+  it('tries again later while a file has not arrived, without holding back changes', async () => {
+    const h = setup()
+    let result = skipped('attachments')
+    const sync = vi.fn(async () => result)
+    h.client.sync = sync
+    await h.controller.start()
+    await wait()
+    expect(h.state().problem).toBeNull()
+    await wait(10_000)
+    expect(sync).toHaveBeenCalledTimes(2)
+    await wait(59_999)
+    expect(sync).toHaveBeenCalledTimes(2)
+    await wait(1)
+    expect(sync).toHaveBeenCalledTimes(3)
+    await h.change()
+    await wait(1_000)
+    expect(sync).toHaveBeenCalledTimes(4)
+    result = emptyResult()
+    await wait(60_000)
+    expect(sync).toHaveBeenCalledTimes(5)
+    await wait(1_000_000)
+    expect(sync).toHaveBeenCalledTimes(5)
+  })
+
+  it('does not try again for a file that is too large', async () => {
+    const h = setup()
+    const sync = vi.fn(async () => skipped('attachment-too-large'))
+    h.client.sync = sync
+    await h.controller.start()
+    await wait(1_000_000)
+    expect(sync).toHaveBeenCalledTimes(1)
+  })
+})

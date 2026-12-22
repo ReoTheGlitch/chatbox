@@ -9,6 +9,8 @@ import type { Message, Session } from '../../types/session'
 import { cloneValue } from '../../utils/clone-value'
 import { type ContentHashResolver, fingerprintSessionContent } from '../content-fingerprint'
 import { keepDeviceOnlyFields } from '../content-fingerprint-device'
+import { STORAGE_KEY_FIELDS } from '../content-fingerprint-fields'
+import { blobKind, parseSyncBlobKey, syncBlobKey } from './blobs'
 import type { SyncLimits, SyncSkipReason } from './protocol'
 
 /** Skips one chat. Carries a reason only, never chat text. */
@@ -17,7 +19,9 @@ export class SyncSkipChat extends Error {
 
   constructor(
     readonly reason: SyncSkipReason,
-    readonly chatId: string
+    readonly chatId: string,
+    /** The device at fault, if not the one that found it. */
+    readonly side?: 'phone' | 'pc'
   ) {
     super(`Chat skipped by sync: ${reason}`)
   }
@@ -37,7 +41,7 @@ export function decodeSnapshot(snapshot: SessionRowSnapshot): Session | null {
 }
 
 /** The blob keys the fingerprint of this chat depends on. */
-function blobKeys(session: Session): string[] | null {
+export function blobKeys(session: Session): string[] | null {
   const keys = new Set<string>()
   const result = fingerprintSessionContent(session, (key) => {
     keys.add(key)
@@ -64,14 +68,74 @@ function dropProgress(session: Session): Session {
   return copy
 }
 
-export type OutgoingContent = { content: Session } | { withheld: 'attachments' | 'local-path' }
+type Fields = Record<string, unknown>
 
-/** What may leave this device: no permissions, local paths or prompt snapshots. */
-export function outgoingContent(session: Session, resolve: ContentHashResolver): OutgoingContent {
-  const keys = blobKeys(session)
-  if (keys?.some((key) => key.startsWith('local:'))) return { withheld: 'local-path' }
-  if (keys?.length) return { withheld: 'attachments' }
-  return { content: dropProgress(keepDeviceOnlyFields(session, null, { incoming: resolve, current: resolve })) }
+const records = (list: unknown): Fields[] =>
+  Array.isArray(list) ? list.filter((item): item is Fields => typeof item === 'object' && item !== null) : []
+
+/**
+ * Every field that names a blob, in all lists, also those the fingerprint does not reach. Empty fields are
+ * passed over.
+ */
+function forEachKey(session: Session, visit: (record: Fields, field: string, key: unknown) => void): void {
+  const fields = (record: Fields, names: Iterable<string>) => {
+    for (const name of names) {
+      const key = record[name]
+      if (key !== undefined && key !== null && key !== '') visit(record, name, key)
+    }
+  }
+  fields(session as Fields, ['assistantAvatarKey'])
+  for (const record of records([session.backgroundImage])) fields(record, STORAGE_KEY_FIELDS)
+  for (const list of allLists(session)) {
+    for (const message of list as unknown as Fields[]) {
+      for (const name of ['contentParts', 'files', 'compactedFiles', 'links', 'compactedLinks', 'pictures']) {
+        for (const record of records(message[name])) fields(record, STORAGE_KEY_FIELDS)
+      }
+    }
+  }
+}
+
+/** The `id` of an attachment copies its key, which can hold a path. */
+function nameAttachments(session: Session): void {
+  for (const list of allLists(session)) {
+    for (const message of list) {
+      for (const file of [...records(message.files), ...records(message.compactedFiles)]) {
+        file.id = file.storageKey || file.rawStorageKey || file.name
+      }
+      for (const link of [...records(message.links), ...records(message.compactedLinks)]) link.id = link.url
+    }
+  }
+}
+
+/** The hash a travelling key names. */
+const travellingHash: ContentHashResolver = (key) => parseSyncBlobKey(key)?.hash
+
+/** `session` with each key replaced; a key without a replacement is emptied. */
+export function withKeys(session: Session, replace: (key: string) => string | undefined): Session {
+  const copy = cloneValue(session) as Session
+  forEachKey(copy, (record, field, key) => {
+    record[field] = replace(String(key)) ?? ''
+  })
+  nameAttachments(copy)
+  return copy
+}
+
+export type OutgoingContent = { content: Session } | { withheld: 'local-path' }
+
+/**
+ * What may leave this device: no permissions, local paths, prompt snapshots or storage keys of this device.
+ * `hash` is the chat's fingerprint, which the result must still have.
+ */
+export function outgoingContent(session: Session, resolve: ContentHashResolver, hash: string): OutgoingContent {
+  if (blobKeys(session)?.some((key) => key.startsWith('local:'))) return { withheld: 'local-path' }
+  const kept = dropProgress(keepDeviceOnlyFields(session, null, { incoming: resolve, current: resolve }))
+  const content = withKeys(kept, (key) => {
+    const found = resolve(key)
+    return found ? syncBlobKey(blobKind(key), found) : undefined
+  })
+  const fingerprint = fingerprintSessionContent(content, travellingHash)
+  if (!fingerprint.ok || fingerprint.fingerprint !== hash) throw new SyncSkipChat('hash-mismatch', session.id)
+  return { content }
 }
 
 /** Walks without recursion, before anything recursive sees the value. */
@@ -138,23 +202,19 @@ const sessionShape = z.looseObject({
 })
 
 /** Refuses a chat from another device; never repairs it. */
-export function checkIncomingContent(
-  input: unknown,
-  chatId: string,
-  hash: string,
-  resolve: ContentHashResolver,
-  limits: SyncLimits
-): Session {
+export function checkIncomingContent(input: unknown, chatId: string, hash: string, limits: SyncLimits): Session {
   const refuse = (reason: SyncSkipReason) => new SyncSkipChat(reason, chatId)
   if (!withinLimits(input, limits) || !sessionShape.safeParse(input).success) throw refuse('invalid-content')
   // The original value, not zod's copy.
   const session = input as Session
   if (session.id !== chatId) throw refuse('id-mismatch')
-  const keys = blobKeys(session)
-  if (!keys) throw refuse('invalid-content')
-  if (keys.some((key) => key.startsWith('local:'))) throw refuse('local-path')
-  if (keys.length) throw refuse('attachments')
-  const fingerprint = fingerprintSessionContent(session, resolve)
+  const foreign: string[] = []
+  forEachKey(session, (_record, _field, key) => {
+    if (typeof key !== 'string' || !parseSyncBlobKey(key)) foreign.push(String(key))
+  })
+  if (foreign.some((key) => key.startsWith('local:'))) throw refuse('local-path')
+  if (foreign.length || !blobKeys(session)) throw refuse('invalid-content')
+  const fingerprint = fingerprintSessionContent(session, travellingHash)
   if (!fingerprint.ok || fingerprint.fingerprint !== hash) throw refuse('hash-mismatch')
   return session
 }

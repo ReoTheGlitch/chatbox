@@ -184,16 +184,15 @@ describe('sync engine', () => {
   })
 
   it('holds back a chat with attachments it could send', async () => {
-    const hashes = () => 'blob-hash'
-    const pc = new Device('pc', { resolveBlobHash: hashes })
-    const phone = new Device('phone', { resolveBlobHash: hashes })
+    const pc = new Device('pc', { blobs: undefined })
+    const phone = new Device('phone')
     const file = { id: 'k', name: 'n', fileType: 't' }
     await pc.save(chat('a', [{ ...message('a1', 'x'), files: [{ ...file, storageKey: 'file:invented' }] }]))
     await pc.save(chat('b', [{ ...message('b1', 'x'), files: [{ ...file, storageKey: 'local:/invented' }] }]))
     const result = await syncOnce(phone, pc)
     expect(await phone.view()).toEqual({})
     expect(Object.fromEntries(result.skipped.map((skip) => [skip.chatId, skip.reason]))).toEqual({
-      a: 'attachments',
+      a: 'unresolved-attachments',
       b: 'local-path',
     })
   })
@@ -455,7 +454,7 @@ describe('hostile messages', () => {
     }
     expect(await handle(envelope({ type: 'record', chatId: 'x'.repeat(10_000) }))).toMatchObject({ type: 'error' })
     expect(await handle(envelope({ type: 'record', chatId: '__proto__' }))).toMatchObject({ type: 'error' })
-    expect(await handle({ ...envelope({ type: 'heads' }), protocol: 2 })).toMatchObject({ code: 'incompatible' })
+    expect(await handle({ ...envelope({ type: 'heads' }), protocol: 1 })).toMatchObject({ code: 'incompatible' })
     expect(await handle({ ...envelope({ type: 'heads' }), fingerprint: 'v0' })).toMatchObject({ code: 'incompatible' })
   })
 

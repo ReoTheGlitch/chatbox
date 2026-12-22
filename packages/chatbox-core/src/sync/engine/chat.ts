@@ -21,14 +21,15 @@ import {
   type StoredVersionRecord,
   type VersionRecord,
 } from '../version-record'
+import { blobKind, parseSyncBlobKey, readBlob, type SyncBlobPort, syncBlobKey } from './blobs'
 import type { SyncChatAccess } from './chat-access'
-import { buildReplacement, decodeSnapshot, outgoingContent, SyncSkipChat } from './content'
+import { blobKeys, buildReplacement, decodeSnapshot, outgoingContent, SyncSkipChat, withKeys } from './content'
 import { DEFAULT_SYNC_LIMITS, type SyncChatPayload, type SyncLimits, type SyncSkipReason } from './protocol'
 
 export interface SyncDeviceOptions {
   access: SyncChatAccess
-  /** Content hash of a stored blob on this device. */
-  resolveBlobHash?: ContentHashResolver
+  /** This device's pictures and files. Without it no chat that has any can be read. */
+  blobs?: SyncBlobPort
   /** The app's starter chats, every language together. */
   starters?: readonly Session[]
   newId?: () => string
@@ -40,6 +41,9 @@ export interface LoadedChat {
   read: SessionSyncRead
   state: ChatState
   session: Session | null
+  /** This chat's own blob keys and their content hashes. */
+  keys: ReadonlyMap<string, string>
+  resolve: ContentHashResolver
   /** Still exactly a starter chat, and never given a version: not sent, and replaced without a clash. */
   starter: boolean
 }
@@ -75,7 +79,7 @@ const recordKey = (record: StoredVersionRecord | null): string =>
 
 export class SyncDevice {
   readonly access: SyncChatAccess
-  readonly resolve: ContentHashResolver
+  readonly blobs: SyncBlobPort | undefined
   readonly limits: SyncLimits
   readonly newId: () => string
   private readonly starters: readonly Session[]
@@ -85,7 +89,7 @@ export class SyncDevice {
 
   constructor(options: SyncDeviceOptions) {
     this.access = options.access
-    this.resolve = options.resolveBlobHash ?? (() => undefined)
+    this.blobs = options.blobs
     this.starters = options.starters ?? []
     this.newId = options.newId ?? uuid
     this.now = options.now ?? Date.now
@@ -105,10 +109,23 @@ export class SyncDevice {
     let session: Session | null = null
     let hash: string | null = null
     let starter = false
+    let hashes: ReadonlyMap<string, string> = new Map()
+    const keys = new Map<string, string>()
+    const resolve: ContentHashResolver = (key) => hashes.get(key)
     if (read.state === 'present') {
       session = decodeSnapshot(read.snapshot)
       if (!session) throw new SyncSkipChat('damaged', chatId)
-      const result = fingerprintSessionContent(session, this.resolve)
+      const own = blobKeys(session) ?? []
+      // Such a key is read from disk by the app. It is never hashed and never sent.
+      if (own.some((key) => key.startsWith('local:'))) throw new SyncSkipChat('local-path', chatId)
+      const starters = this.starters.filter((other) => other.id === chatId).flatMap((other) => blobKeys(other) ?? [])
+      const wanted = [...new Set([...own, ...starters])].filter((key) => !key.startsWith('local:'))
+      if (wanted.length && this.blobs) hashes = await this.blobs.hashes(wanted)
+      for (const key of own) {
+        const found = hashes.get(key)
+        if (found) keys.set(key, found)
+      }
+      const result = fingerprintSessionContent(session, resolve)
       if (!result.ok) {
         throw new SyncSkipChat(
           result.reason === 'unresolved-attachments' ? 'unresolved-attachments' : 'damaged',
@@ -116,14 +133,14 @@ export class SyncDevice {
         )
       }
       hash = result.fingerprint
-      starter = !isVersioned(record) && isUntouchedStarterChat(session, this.starters, this.resolve)
+      starter = !isVersioned(record) && isUntouchedStarterChat(session, this.starters, resolve)
     } else if (read.state === 'missing') {
       // Never a deletion. Only a chat this device has never held, or one remembered as deleted, may go on.
       const unknown = record === null && read.revision === null
       const rememberedDeleted = isVersioned(record) && record.hash === null
       if (!unknown && !rememberedDeleted) throw new SyncSkipChat('missing', chatId)
     }
-    return { read, state: { chatId, hash, record }, session, starter }
+    return { read, state: { chatId, hash, record }, session, keys, resolve, starter }
   }
 
   /** Gives changed content a new version. Returns the chat's record, or null if it has none to send. */
@@ -194,8 +211,8 @@ export class SyncDevice {
 
   payload(chat: LoadedChat, record: VersionRecord): SyncChatPayload {
     const chatId = chat.state.chatId
-    if (!chat.session) return { chatId, record, content: null }
-    const outgoing = outgoingContent(chat.session, this.resolve)
+    if (!chat.session || chat.state.hash === null) return { chatId, record, content: null }
+    const outgoing = outgoingContent(chat.session, chat.resolve, chat.state.hash)
     return 'content' in outgoing
       ? { chatId, record, content: outgoing.content }
       : { chatId, record, content: null, withheld: outgoing.withheld }
@@ -225,9 +242,10 @@ export class SyncDevice {
       change = { kind: 'delete' }
     } else if (write.content === 'incoming' && next !== null) {
       const threadId = read.state === 'present' ? read.snapshot.record.activeThreadId : undefined
+      const local = await this.localise(chat, incoming())
       change = {
         kind: 'replace',
-        ...buildReplacement(chatId, incoming(), session, threadId, next, this.resolve),
+        ...buildReplacement(chatId, local.session, session, threadId, next, local.resolve),
       }
     }
     await store.apply({
@@ -241,6 +259,61 @@ export class SyncDevice {
         write.saveRecovery && read.state === 'present' ? { reason: write.reason, savedAt: this.now() } : null,
     })
     return { changed: change.kind === 'replace', deleted: change.kind === 'delete' }
+  }
+
+  /**
+   * Gives incoming content, which names its files by travelling keys, this device's keys for the chat it is
+   * about to replace. All its files are stored and protected on return.
+   */
+  private async localise(
+    chat: LoadedChat,
+    incoming: Session
+  ): Promise<{ session: Session; resolve: ContentHashResolver }> {
+    const wanted = blobKeys(incoming) ?? []
+    if (!wanted.length) return { session: incoming, resolve: chat.resolve }
+    const unusable = new SyncSkipChat('attachments', chat.state.chatId)
+    const blobs = this.blobs
+    if (!blobs) throw unusable
+    const local = new Map<string, string>()
+    const hashes = new Map<string, string>()
+    for (const travelling of wanted) {
+      const parsed = parseSyncBlobKey(travelling)
+      if (!parsed) throw unusable
+      const key = await this.localKey(blobs, chat, parsed.kind, parsed.hash)
+      if (key === null) throw unusable
+      local.set(travelling, key)
+      hashes.set(key, parsed.hash)
+    }
+    blobs.protect([...hashes.keys()])
+    for (const key of hashes.keys()) if (!(await blobs.has(key))) throw unusable
+    return {
+      session: withKeys(incoming, (key) => local.get(key)),
+      resolve: (key) => hashes.get(key) ?? chat.resolve(key),
+    }
+  }
+
+  /** The key to store content of this kind under. Copies it there if needed; null if it is not here. */
+  private async localKey(
+    blobs: SyncBlobPort,
+    chat: LoadedChat,
+    kind: ReturnType<typeof blobKind>,
+    hash: string
+  ): Promise<string | null> {
+    for (const [key, own] of chat.keys) {
+      if (own === hash && blobKind(key) === kind && (await blobs.has(key))) return key
+    }
+    const found = await blobs.find(hash)
+    // Another chat's key only if its content never changes.
+    const fixed = found.find(
+      (key) => blobKind(key) === kind && (key.startsWith('picture:') || parseSyncBlobKey(key) !== null)
+    )
+    if (fixed !== undefined) return fixed
+    const target = syncBlobKey(kind, hash)
+    if (found.includes(target)) return target
+    const value = await readBlob(blobs, hash, found)
+    if (value === null) return null
+    await blobs.write(target, value, hash)
+    return target
   }
 
   /** Plans again while the chat keeps moving under the plan; then leaves it for the next sync. */

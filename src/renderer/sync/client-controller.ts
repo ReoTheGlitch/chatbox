@@ -4,7 +4,7 @@
  * many deletions are only applied when the user says so.
  */
 import type { SessionEventBus } from '@chatbox/core/application/session'
-import type { SyncClient, SyncResult, SyncSend } from '@chatbox/core/sync/engine'
+import type { SyncClient, SyncProgress, SyncResult, SyncSend } from '@chatbox/core/sync/engine'
 import type { AndroidLanSyncPlugin, LanSyncErrorCode } from '@/platform/android_lan_sync'
 import type {
   HeldChat,
@@ -21,6 +21,8 @@ export const CHANGE_DEBOUNCE_MS = 4_000
 export const RETRY_DELAYS_MS = [30_000, 120_000, 300_000, 900_000]
 /** Titles asked from the PC for the deletion question. */
 const MAX_TITLES_FROM_PC = 50
+/** How often the screen hears of a transfer under way. */
+export const PROGRESS_INTERVAL_MS = 250
 
 export interface LanSyncClientControllerOptions {
   plugin: AndroidLanSyncPlugin
@@ -89,10 +91,17 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
   let active = lifecycle.isActive()
   let stopped = false
   let failures = 0
+  /** Runs in a row that left a chat without one of its files. */
+  let fileFailures = 0
   /** Raised by pairing and unpairing: the outcome of an older run is then ignored. */
   let pairingGeneration = 0
   let debounce: ReturnType<typeof setTimeout> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
+  /** Unlike `retry`, a change on the phone does not wait for it. */
+  let fileRetry: ReturnType<typeof setTimeout> | undefined
+  let progressTimer: ReturnType<typeof setTimeout> | undefined
+  let progressShownAt = Number.NEGATIVE_INFINITY
+  let latestProgress: SyncProgress | null = null
   let subscriptions: Array<() => void> = []
 
   const state = () => store.getState().client
@@ -104,8 +113,31 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
   function clearTimers(): void {
     clearTimeout(debounce)
     clearTimeout(retry)
+    clearTimeout(fileRetry)
     debounce = undefined
     retry = undefined
+    fileRetry = undefined
+  }
+
+  function showProgress(): void {
+    progressTimer = undefined
+    progressShownAt = now()
+    update({ progress: latestProgress })
+  }
+
+  function reportProgress(progress: SyncProgress): void {
+    latestProgress = { files: progress.files, chars: progress.chars }
+    if (progressTimer !== undefined) return
+    const wait = progressShownAt + PROGRESS_INTERVAL_MS - now()
+    if (wait <= 0) showProgress()
+    else progressTimer = setTimeout(showProgress, wait)
+  }
+
+  function clearProgress(): void {
+    clearTimeout(progressTimer)
+    progressTimer = undefined
+    progressShownAt = Number.NEGATIVE_INFINITY
+    update({ progress: null })
   }
 
   /** A change on this phone: sync once it has been quiet for a moment. */
@@ -144,6 +176,7 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
       })
       .finally(() => {
         running = null
+        clearProgress()
         update({ running: false })
         if (dirty) changed()
       })
@@ -186,7 +219,12 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
     }
 
     client ??= options.createClient()
-    const result = await (await client).sync(send, { confirmedDeletions: confirmed })
+    const result = await (await client).sync(send, {
+      confirmedDeletions: confirmed,
+      onProgress: (progress) => {
+        if (generation === pairingGeneration) reportProgress(progress)
+      },
+    })
     if (generation !== pairingGeneration) return
 
     if (result.status === 'incompatible') problem = 'incompatible'
@@ -211,9 +249,17 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
     }
     if (!problem) {
       failures = 0
+      // A file that did not arrive: nothing on this phone will change, so ask again later.
+      if (!result.skipped.some((skip) => skip.reason === 'attachments')) fileFailures = 0
+      else if (automaticAllowed()) {
+        fileRetry = setTimeout(() => {
+          fileRetry = undefined
+          automatic()
+        }, delayAfter(fileFailures++))
+      }
       return
     }
-    const delay = retryDelays[Math.min(failures, retryDelays.length - 1)]
+    const delay = delayAfter(failures)
     failures += 1
     dirty = false
     if (automaticAllowed()) {
@@ -223,6 +269,8 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
       }, delay)
     }
   }
+
+  const delayAfter = (count: number) => retryDelays[Math.min(count, retryDelays.length - 1)]
 
   const changedSomething = (result: SyncResult) =>
     result.received.length + result.sent.length + result.deletedHere.length + result.deletedThere.length > 0
@@ -295,7 +343,9 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
   function forget(): void {
     pairingGeneration += 1
     failures = 0
+    fileFailures = 0
     clearTimers()
+    clearProgress()
     client = null
     prefs.write({ revoked: false, kept: { here: [], there: [] } })
     update({ revoked: false, problem: null, pairProblem: null, lastSync: null, held: null, asking: false })
@@ -342,6 +392,7 @@ export function createLanSyncClientController(options: LanSyncClientControllerOp
     },
     async syncNow() {
       failures = 0
+      fileFailures = 0
       // A manual run asks again about deletions that were kept.
       prefs.write({ kept: { here: [], there: [] } })
       if (running) return running
