@@ -62,6 +62,7 @@ import { registerDesktopDirectRequestHandlers } from './desktop-direct-request'
 import { editTextFile, writeTextFile } from './file-mutations'
 import { parseFile } from './file-parser'
 import { isQuitForInstallRequested } from './installer-command'
+import { registerLanSync } from './lan-sync/electron'
 import Locale from './locales'
 import { mainFetch } from './main-fetch'
 import * as mcpIpc from './mcp/ipc-stdio-transport'
@@ -301,6 +302,7 @@ let startupDeepLink: string | undefined
 let taskCloseProtected = false
 let taskQuitRequested = false
 let tray: Tray | null = null
+const lanSync = IS_HARMONY_BUILD ? undefined : registerLanSync(() => mainWindow)
 
 // --------- 快捷键 ---------
 
@@ -628,6 +630,7 @@ async function createWindow() {
     taskQuitRequested = false
     mainWindow = null
   })
+  lanSync?.attachWindow(mainWindow)
 
   // Send maximized state changes to renderer
   mainWindow.on('maximize', () => {

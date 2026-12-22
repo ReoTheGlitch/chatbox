@@ -79,6 +79,8 @@ const electronHandler: ElectronIPC = {
   onSpeechPrepareProgress: createListener('speech:prepare-progress'),
   onOnDeviceEmbeddingDownloadProgress: createListener('on-device-embedding:download-progress'),
   onTokenUsageRecorded: createListener('token-usage:recorded'),
+  onLanSyncRequest: createListener('lan-sync:request'),
+  onLanSyncState: createListener('lan-sync:state'),
 
   // Auto-updater events
   onUpdaterChecking: createListener('updater:checking'),
