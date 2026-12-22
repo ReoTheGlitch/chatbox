@@ -19,6 +19,7 @@ vi.mock('@/platform', () => {
   return {
     default: {
       isDesktopLike: true,
+      getSessionSyncStore: () => null,
       getStorageType: () => active().getStorageType(),
       getStoreValue: (key: string) => active().getStoreValue(key),
       setStoreValue: (key: string, value: unknown) => active().setStoreValue(key, value),
