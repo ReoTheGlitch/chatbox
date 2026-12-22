@@ -29,7 +29,9 @@
 | [局域网同步界面与自动同步](./lan-sync-screens.md) | 使用步骤、自动同步时机、批量删除确认、早期版本恢复与已知限制（英文） |
 | [同步图片与文件](./lan-sync-attachments.md) | 局域网同步中图片、附件的传输规则、消息与限制（英文） |
 | [同步角色](./lan-sync-characters.md) | 局域网同步中“我的 Copilot”（含角色卡）的规则、存储与限制（英文） |
+| [同步文件夹](./lan-sync-folders.md) | 局域网同步中文件夹（项目）与会话归档的规则（英文） |
 | [角色卡与世界书](./character-cards-and-lore.md) | 角色卡导入为 Copilot、世界书触发规则、数据结构与限制（英文） |
+| [故事记忆](./story-memory.md) | 场景摘要、每条回复的故事状态与运行中更换开场白的规则（英文） |
 | [免安装 Windows 版](./lan-sync-windows.md) | 生成 Windows 文件夹版的脚本、使用说明与测试范围（英文） |
 | [Android 应用](./android-app.md) | 本 fork 的 Android 构建、签名与更新、原生插件、隐私边界与测试记录（英文） |
 | [DeepSeek 对话导入](./deepseek-import.md) | ZIP/链接双入口、分支与附件转换和部分导入边界 |

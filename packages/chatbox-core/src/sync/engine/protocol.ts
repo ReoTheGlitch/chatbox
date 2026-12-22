@@ -8,7 +8,7 @@ import { CONTENT_FINGERPRINT_VERSION } from '../content-fingerprint'
 import { parseVersionRecord, VERSION_RECORD_LIMITS, type VersionRecord } from '../version-record'
 import { BLOB_HASH_PATTERN, type SyncBlobKind } from './blobs'
 
-export const SYNC_PROTOCOL = 4
+export const SYNC_PROTOCOL = 5
 
 /** What a `heads`, `record` or `chat` message is about. Chats keep their field names for both. */
 export type SyncKind = 'chat' | 'character'

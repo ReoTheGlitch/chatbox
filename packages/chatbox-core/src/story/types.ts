@@ -31,6 +31,8 @@ export const LoreEntrySchema = z.object({
   order: z.number(),
   /** Higher numbers are kept first when the budget is short. */
   priority: z.number().optional(),
+  /** Set on a scene summary: the messages it covers. See docs/technical/story-memory.md. */
+  scene: z.object({ firstMessageId: z.string(), lastMessageId: z.string() }).optional(),
 })
 export type LoreEntry = z.infer<typeof LoreEntrySchema>
 
@@ -59,11 +61,29 @@ export const CharacterProfileSchema = z.object({
 })
 export type CharacterProfile = z.infer<typeof CharacterProfileSchema>
 
+export const STORY_STATE_LIMITS = { items: 20, chars: 300 } as const
+const stateText = z.string().max(STORY_STATE_LIMITS.chars)
+const stateList = z.array(stateText).max(STORY_STATE_LIMITS.items)
+
+/** Where the story stands after a reply. Stored on that reply, so every branch has its own. */
+export const StoryStateSchema = z.object({
+  time: stateText.optional(),
+  place: stateText.optional(),
+  present: stateList,
+  relationships: stateList,
+  openThreads: stateList,
+})
+export type StoryState = z.infer<typeof StoryStateSchema>
+
 /** A chat's own copy, in its settings, so that it travels with the chat when it syncs. */
 export const SessionStorySchema = z.object({
   characterName: z.string(),
   userName: z.string().optional(),
   finalInstructions: z.string().optional(),
   lorebook: LorebookSchema.optional(),
+  /** All greetings of the character, placeholders kept, so that another one can be chosen later. */
+  greetings: z.array(z.string()).optional(),
+  /** Update the story state after each reply. Costs one more model call per reply. */
+  trackState: z.boolean().optional(),
 })
 export type SessionStory = z.infer<typeof SessionStorySchema>

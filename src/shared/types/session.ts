@@ -1,3 +1,4 @@
+import { StoryStateSchema } from '@chatbox/core/story/types'
 import type { JSONValue, ProviderMetadata } from 'ai'
 import { z } from 'zod'
 import { SessionSettingsSchema } from '../types/settings'
@@ -436,6 +437,8 @@ export const MessageSchema = z.object({
   isForkMarker: z.boolean().optional(), // Marks a UI-only fork boundary message
   forkedFromSessionId: z.string().optional(),
   feedback: z.enum(['like', 'dislike']).optional().catch(undefined),
+  /** Where the story stands after this reply. See docs/technical/story-memory.md. */
+  storyState: StoryStateSchema.optional().catch(undefined),
 })
 
 // Compaction point schema (for context management)
