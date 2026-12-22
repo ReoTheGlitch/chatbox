@@ -2073,6 +2073,7 @@
   "This backup is compatible with Chatbox 1.22 or later.": "Esta copia de seguridad es compatible con Chatbox 1.22 o posterior.",
   "This backup preserves legacy conversation branches alongside large conversations. Import it with this version of Chatbox or later.": "Esta copia de seguridad contiene ramas de conversaciones antiguas y conversaciones grandes. Impórtala con esta versión de Chatbox o una posterior.",
   "This browser does not support streaming downloads, so the backup was buffered before saving.": "Este navegador no admite descargas en streaming, por lo que la copia de seguridad se almacenó temporalmente en memoria antes de guardarla.",
+  "This chat changed through sync, so your change was not saved. Copy your text, then open it again.": "This chat changed through sync, so your change was not saved. Copy your text, then open it again.",
   "This chat failed to open": "No se pudo abrir este chat",
   "This chat has downloadable files generated in the sandbox. Deleting it will permanently remove those files.": "Este chat tiene archivos descargables generados en el sandbox. Si lo eliminas, esos archivos se eliminarán de forma permanente.",
   "This chat is no longer available.": "Este chat ya no está disponible.",

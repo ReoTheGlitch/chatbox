@@ -17,12 +17,14 @@ import {
 import { TestId } from '@shared/automation/testids'
 import { getProviderDisplayName } from '@shared/providers'
 import { ModelProviderEnum, type SessionHeader, type SessionSettings } from '@shared/types'
+import { getMessageText } from '@shared/utils/message'
 import { MAX_TOOL_CALLS_BEFORE_CONFIRMATION, shouldPauseOnToolCallLimit } from '@shared/utils/tool-call-limit-pause'
 import { IconArrowBackUp, IconCamera, IconTrash } from '@tabler/icons-react'
 import { isEqual, omit } from 'lodash'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentBlobStorage } from '@/adapters/CurrentBlobStorage'
+import { rendererApplication } from '@/app/renderer-application'
 import { AssistantAvatar } from '@/components/common/Avatar'
 import { ICON_STROKE_WIDTH } from '@/components/common/IconButton'
 import { ScalableIcon } from '@/components/common/ScalableIcon'
@@ -54,9 +56,8 @@ import {
 } from '@/stores/session/session-settings-inheritance'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { add as addToast } from '@/stores/toastActions'
+import { useOpenEditor, useSyncCheck } from '@/sync/open-editors'
 import type { SessionEdit } from './session-edit'
-import { getMessageText } from '@shared/utils/message'
-import { rendererApplication } from '@/app/renderer-application'
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 const TEXT_COMMIT_DELAY_MS = 600
@@ -66,14 +67,16 @@ const ASSISTANT_NAME_MAX_LENGTH = 40
 /**
  * Text field that applies its value shortly after typing stops, on blur and when it unmounts.
  * `allowEmpty: false` rejects blank text, and the field shows the stored text again.
+ * When `refuse` returns true the text is not saved and stays in the field.
  */
-function useCommittedText(value: string, commit: (value: string) => void, allowEmpty = true) {
+function useCommittedText(value: string, commit: (value: string) => void, refuse: () => boolean, allowEmpty = true) {
   const { draft, setDraft, flush } = useFieldDraft(
     value,
     (next) => {
       if (!allowEmpty && next.trim() === '') return 'rejected'
       // Saved text is trimmed, so whitespace-only changes leave it as it is.
       if (next.trim() === value.trim()) return 'unchanged'
+      if (refuse()) return 'kept'
       commit(next)
       return 'applied'
     },
@@ -156,6 +159,8 @@ export function SessionSettingsContent({
 }) {
   const { t } = useTranslation()
   const density = useSettingsDensity()
+  // Only a saved chat: settings of a draft (which passes its prompt) overwrite nothing stored.
+  useOpenEditor(session.id, draftSystemPrompt === undefined)
   const global = {
     maxContextMessageCount: useSettingsStore((s) => s.maxContextMessageCount),
     temperature: useSettingsStore((s) => s.temperature),
@@ -163,9 +168,17 @@ export function SessionSettingsContent({
     stream: useSettingsStore((s) => s.stream),
     pauseOnToolCallLimit: useSettingsStore((s) => s.pauseOnToolCallLimit),
   }
+  const changedBySync = useSyncCheck(session.id)
+  /** Every edit would save over what sync wrote since these settings were opened, so none is saved then. */
+  const refuseAfterSync = () => {
+    if (!changedBySync()) return false
+    addToast(t('This chat changed through sync, so your change was not saved. Copy your text, then open it again.'))
+    return true
+  }
   /** Resolves whether the edit was saved; a failed save is reported here for every field. */
-  const save = (edit: SessionEdit) =>
-    Promise.resolve(onEdit(edit)).then(
+  const save = (edit: SessionEdit): Promise<boolean> => {
+    if (refuseAfterSync()) return Promise.resolve(false)
+    return Promise.resolve(onEdit(edit)).then(
       () => true,
       (error: unknown) => {
         console.error('Failed to save conversation settings', error)
@@ -173,6 +186,7 @@ export function SessionSettingsContent({
         return false
       }
     )
+  }
   const [settings, setParam] = useOptimisticSettings(session.settings, (patch) => save({ settings: patch }))
   const modelLabel = useModelLabel(settings)
   const keys = visibleSessionParameterKeys(settings)
@@ -180,8 +194,12 @@ export function SessionSettingsContent({
   const isChat = session.type !== 'picture'
   const showSystemPrompt = isActionAvailableInMode('session-system-prompt', mode)
 
-  const name = useCommittedText(session.name, (value) => void save({ name: value }), false)
-  const assistantName = useCommittedText(session.assistantName ?? '', (value) => void save({ assistantName: value }))
+  const name = useCommittedText(session.name, (value) => void save({ name: value }), refuseAfterSync, false)
+  const assistantName = useCommittedText(
+    session.assistantName ?? '',
+    (value) => void save({ assistantName: value }),
+    refuseAfterSync
+  )
   const { copilots } = useMyCopilots()
   const customProviders = useSettingsStore((s) => s.customProviders)
   const defaultAssistantName: string =
@@ -197,7 +215,8 @@ export function SessionSettingsContent({
   )
   const systemPrompt = useCommittedText(
     draftSystemPrompt ?? (promptRead.message ? getMessageText(promptRead.message) : ''),
-    (value) => void save({ systemPrompt: value })
+    (value) => void save({ systemPrompt: value }),
+    refuseAfterSync
   )
 
   const temperatureControl = (fieldId?: string) => (

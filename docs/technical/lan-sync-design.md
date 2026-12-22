@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: being built. The merge rules, the content fingerprint, the storage on both platforms and the [sync engine](./lan-sync-engine.md) exist as tested code that the app does not use yet. The rest is design. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
+> Status: being built. The merge rules, the content fingerprint, the storage on both platforms, the [sync engine](./lan-sync-engine.md) and the [app side](./lan-sync-app.md) exist as tested code, but nothing starts a sync yet. The rest is design. It replaces the "Proposed protocol" and "Security rules" of the [first study](./lan-sync-and-story-agent-study.md).
 
 Goal, set by the owner: chats sync between the PC and phones on the home network, nothing is lost, and when the same chat changed on both devices, both versions are kept.
 
@@ -169,7 +169,7 @@ Deletion records are kept for good. They are tiny, and tools that expire them le
 | Step | Result | Done when |
 |---|---|---|
 | 1 (done) | Version tracking and merge rules as a pure module | The simulation's scenarios pass as unit tests on the real code |
-| 2 (storage done, app side in progress) | Safe apply, recovery list and journal on both storages | Killing the app at every step loses nothing |
+| 2 (done, not yet on a real device) | Safe apply, recovery list and journal on both storages | Killing the app at every step loses nothing |
 | 3 (in progress) | Listener, pairing and pinned HTTPS | An unpaired device gets nothing |
 | 4 (engine for text done) | Two-way sync of text, then attachments | PC and phone converge after interrupted transfers |
 | 5 | Clash copies, sync status, recovery screen | The table under "What the user sees" holds on real devices |

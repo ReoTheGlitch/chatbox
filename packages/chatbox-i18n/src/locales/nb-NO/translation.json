@@ -2073,6 +2073,7 @@
   "This backup is compatible with Chatbox 1.22 or later.": "Denne sikkerhetskopien er kompatibel med Chatbox 1.22 eller nyere.",
   "This backup preserves legacy conversation branches alongside large conversations. Import it with this version of Chatbox or later.": "Denne sikkerhetskopien inneholder eldre samtaleforgreninger og store samtaler. Importer den med denne eller en nyere versjon av Chatbox.",
   "This browser does not support streaming downloads, so the backup was buffered before saving.": "Denne nettleseren støtter ikke strømmende nedlastinger, så sikkerhetskopien ble mellomlagret før lagring.",
+  "This chat changed through sync, so your change was not saved. Copy your text, then open it again.": "This chat changed through sync, so your change was not saved. Copy your text, then open it again.",
   "This chat failed to open": "Kunne ikke åpne denne samtalen",
   "This chat has downloadable files generated in the sandbox. Deleting it will permanently remove those files.": "Denne chatten har nedlastbare filer som er generert i sandkassen. Hvis du sletter den, fjernes disse filene permanent.",
   "This chat is no longer available.": "Denne samtalen er ikke lenger tilgjengelig.",

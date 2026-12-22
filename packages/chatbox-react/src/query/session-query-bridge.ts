@@ -184,6 +184,25 @@ export class SessionQueryBridge {
     for (const controller of this.windows.get(sessionId) ?? []) void controller.refresh()
   }
 
+  /** Sync replaced the chat: nothing read before may stay on screen. */
+  private async reloadSession(sessionId: string): Promise<void> {
+    this.commandRevisions.delete(sessionId)
+    this.generationControlVersions.delete(sessionId)
+    // Reopening clears the mounted rows at once; refreshing would keep them while it looks for them.
+    for (const controller of this.windows.get(sessionId) ?? []) void controller.open('tail')
+    await this.resetSessionQueries(sessionId)
+  }
+
+  /** Unlike removing, resetting reaches mounted observers. */
+  private async resetSessionQueries(sessionId: string): Promise<void> {
+    await Promise.all(
+      [...this.sessionKeys(sessionId), QueryKeys.ChatSessionSettings(sessionId)].map(async (queryKey) => {
+        await this.queryClient.cancelQueries({ queryKey })
+        await this.queryClient.resetQueries({ queryKey })
+      })
+    )
+  }
+
   /** Stream chunks patch mounted bodies; off-screen messages remain owned by their generation runtime. */
   async updateMessageCache(
     sessionId: string,
@@ -523,22 +542,32 @@ export class SessionQueryBridge {
         const refreshPending = this.visibleListRefreshPending
         const ids = new Set(event.ids)
         this.invalidateVisibleListRefresh()
+        const resets: Promise<void>[] = []
         for (const sessionId of ids) {
           this.commandRevisions.delete(sessionId)
           this.metaRevisions.delete(sessionId)
           this.generationControlVersions.delete(sessionId)
+          for (const controller of this.windows.get(sessionId) ?? []) controller.close()
+          // The screen of a chat sync deleted may still be open, so its queries have to hear of it.
+          if (event.bySync) {
+            resets.push(this.resetSessionQueries(sessionId))
+            continue
+          }
           for (const key of this.sessionKeys(sessionId)) {
             void this.queryClient.cancelQueries({ queryKey: key })
             this.queryClient.removeQueries({ queryKey: key })
           }
           this.queryClient.setQueryData(QueryKeys.ChatSessionHeader(sessionId), null)
-          for (const controller of this.windows.get(sessionId) ?? []) controller.close()
         }
         this.updateSessionListData((items) => items.filter((item) => !ids.has(item.id)))
         this.updateArchivedSessionListData((items) => items.filter((item) => !ids.has(item.id)))
+        await Promise.all(resets)
         if (refreshPending) await this.refreshVisibleSessionList()
         break
       }
+      case 'session-synced':
+        await this.reloadSession(event.sessionId)
+        break
       case 'session-folders-changed':
         this.queryClient.setQueryData<SessionFolder[]>(QueryKeys.SessionFolders, event.folders)
         break

@@ -2073,6 +2073,7 @@
   "This backup is compatible with Chatbox 1.22 or later.": "このバックアップは Chatbox 1.22 以降に対応しています。",
   "This backup preserves legacy conversation branches alongside large conversations. Import it with this version of Chatbox or later.": "このバックアップには旧形式の会話の分岐と大きな会話が含まれます。このバージョン以降の Chatbox でインポートしてください。",
   "This browser does not support streaming downloads, so the backup was buffered before saving.": "このブラウザはストリーミングダウンロードに対応していないため、バックアップは保存前にメモリへ一時保持されました。",
+  "This chat changed through sync, so your change was not saved. Copy your text, then open it again.": "This chat changed through sync, so your change was not saved. Copy your text, then open it again.",
   "This chat failed to open": "このチャットを開けませんでした",
   "This chat has downloadable files generated in the sandbox. Deleting it will permanently remove those files.": "このチャットにはサンドボックスで生成されたダウンロード可能なファイルがあります。削除すると、これらのファイルは完全に削除されます。",
   "This chat is no longer available.": "このチャットは利用できなくなりました。",

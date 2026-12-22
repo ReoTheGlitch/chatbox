@@ -2073,6 +2073,7 @@
   "This backup is compatible with Chatbox 1.22 or later.": "تتوافق هذه النسخة الاحتياطية مع Chatbox 1.22 أو أحدث.",
   "This backup preserves legacy conversation branches alongside large conversations. Import it with this version of Chatbox or later.": "تحتوي هذه النسخة الاحتياطية على فروع محادثات قديمة ومحادثات كبيرة. استوردها باستخدام هذا الإصدار من Chatbox أو إصدار أحدث.",
   "This browser does not support streaming downloads, so the backup was buffered before saving.": "لا يدعم هذا المتصفح التنزيل المتدفق، لذلك خُزّنت النسخة الاحتياطية مؤقتًا قبل حفظها.",
+  "This chat changed through sync, so your change was not saved. Copy your text, then open it again.": "This chat changed through sync, so your change was not saved. Copy your text, then open it again.",
   "This chat failed to open": "تعذّر فتح هذه المحادثة",
   "This chat has downloadable files generated in the sandbox. Deleting it will permanently remove those files.": "تحتوي هذه المحادثة على ملفات قابلة للتنزيل تم إنشاؤها في الصندوق الرملي (sandbox). سيؤدي حذفها إلى إزالة هذه الملفات نهائيًا.",
   "This chat is no longer available.": "لم تعد هذه المحادثة متاحة.",

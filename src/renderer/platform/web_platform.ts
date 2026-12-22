@@ -1,4 +1,4 @@
-import type { SessionRowStorePort } from '@chatbox/core/ports'
+import type { SessionRowStorePort, SessionSyncStorePort } from '@chatbox/core/ports'
 import { type AnalyticsEventParams, GOOGLE_ANALYTICS_MEASUREMENT_ID } from '@shared/analytics'
 import * as defaults from '@shared/defaults'
 import type { Config, Settings, ShortcutSetting } from '@shared/types'
@@ -25,7 +25,7 @@ export default class WebPlatform extends IndexedDBStorage implements Platform {
 
   private imageGenerationStorage: ImageGenerationStorage | null = null
   private sessionMetaStorage: SessionMetaStorage | null = null
-  private sessionRowStore: SessionRowStorePort | null = null
+  private sessionRowStore: IndexedDBSessionRowStore | null = null
 
   constructor() {
     super()
@@ -209,6 +209,14 @@ export default class WebPlatform extends IndexedDBStorage implements Platform {
   }
 
   public getSessionRowStore(): SessionRowStorePort {
+    return this.rowStore()
+  }
+
+  public getSessionSyncStore(): SessionSyncStorePort {
+    return this.rowStore().sync
+  }
+
+  private rowStore(): IndexedDBSessionRowStore {
     if (!this.sessionRowStore) {
       this.sessionRowStore = new IndexedDBSessionRowStore()
     }

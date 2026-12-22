@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: the port, an in-memory store and its contract tests exist. IndexedDB (desktop and web) and SQLite (Android) implement it. The app does not use it yet. Part of step 2 of the [design](./lan-sync-design.md).
+> Status: the port, an in-memory store and its contract tests exist. IndexedDB (desktop and web) and SQLite (Android) implement it. The [app side](./lan-sync-app.md) uses it for the startup repair; no sync runs yet. Part of step 2 of the [design](./lan-sync-design.md).
 
 The storage side of sync runs the plans made by the merge rules. Interface and exact semantics: `packages/chatbox-core/src/ports/session-sync-store.ts`.
 

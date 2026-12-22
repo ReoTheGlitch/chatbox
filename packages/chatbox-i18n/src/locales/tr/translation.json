@@ -2073,6 +2073,7 @@
   "This backup is compatible with Chatbox 1.22 or later.": "Bu yedek Chatbox 1.22 veya sonraki sürümlerle uyumludur.",
   "This backup preserves legacy conversation branches alongside large conversations. Import it with this version of Chatbox or later.": "Bu yedek, eski sohbet dallarıyla birlikte büyük sohbetler içerir. Bu Chatbox sürümüyle veya daha yeni bir sürümle içe aktarın.",
   "This browser does not support streaming downloads, so the backup was buffered before saving.": "Bu tarayıcı akışlı indirmeyi desteklemediğinden yedek kaydedilmeden önce tamponlandı.",
+  "This chat changed through sync, so your change was not saved. Copy your text, then open it again.": "This chat changed through sync, so your change was not saved. Copy your text, then open it again.",
   "This chat failed to open": "Bu sohbet açılamadı",
   "This chat has downloadable files generated in the sandbox. Deleting it will permanently remove those files.": "Bu sohbette sanal alanda oluşturulmuş indirilebilir dosyalar var. Silmek bu dosyaları kalıcı olarak kaldırır.",
   "This chat is no longer available.": "Bu sohbet artık kullanılamıyor.",

@@ -25,7 +25,7 @@ async function cleanupAttachmentRagEntries(event: Extract<SessionApplicationEven
   })
 }
 
-function cleanupDeletedSessionRuntimeState(sessionId: string): void {
+function cleanupDeletedSessionRuntimeState(sessionId: string, keepFiles: boolean): void {
   uiStore.getState().clearSessionWebBrowsing(sessionId)
   uiStore.getState().removeSessionKnowledgeBase(sessionId)
   uiStore.getState().clearSessionAgentMode(sessionId)
@@ -39,6 +39,8 @@ function cleanupDeletedSessionRuntimeState(sessionId: string): void {
   clearSessionNameGenerationState(sessionId)
   clearSessionActivity(sessionId)
   platform.sandboxReset?.({ sessionId }).catch(() => {})
+  if (keepFiles) return
+  // After a sync deletion the files and the unsent draft stay, so restoring the chat brings them back.
   platform.sandboxRemoveArtifacts?.({ sessionId }).catch(() => {})
   clearMessageDraft(messageDraftStorageKey(sessionId, false))
 }
@@ -75,7 +77,7 @@ export function registerSessionUiEffects(events: SessionEventBus): () => void {
     if (event.type === 'session-deleted') {
       sessionStartupRecovery.forget(event.ids)
       for (const sessionId of event.ids) {
-        cleanupDeletedSessionRuntimeState(sessionId)
+        cleanupDeletedSessionRuntimeState(sessionId, event.bySync === true)
       }
     }
   })

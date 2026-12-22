@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
 import { Device } from '@capacitor/device'
-import type { SessionRowStorePort } from '@chatbox/core/ports'
+import type { SessionRowStorePort, SessionSyncStorePort } from '@chatbox/core/ports'
 import { type AnalyticsEventParams, GOOGLE_ANALYTICS_MEASUREMENT_ID } from '@shared/analytics'
 import * as defaults from '@shared/defaults'
 import type { Config, Settings, ShortcutSetting } from '@shared/types'
@@ -36,7 +36,7 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
   private navigationCallback: ((path: string) => void) | null = null
   private _imageGenerationStorage: ImageGenerationStorage | null = null
   private _sessionMetaStorage: SessionMetaStorage | null = null
-  private _sessionRowStore: SessionRowStorePort | null = null
+  private _sessionRowStore: SQLiteSessionRowStore | null = null
 
   constructor() {
     super()
@@ -345,6 +345,14 @@ export default class MobilePlatform extends MobileSQLiteStorage implements Platf
   }
 
   public getSessionRowStore(): SessionRowStorePort {
+    return this.rowStore()
+  }
+
+  public getSessionSyncStore(): SessionSyncStorePort {
+    return this.rowStore().sync
+  }
+
+  private rowStore(): SQLiteSessionRowStore {
     if (!this._sessionRowStore) {
       this._sessionRowStore = new SQLiteSessionRowStore()
     }

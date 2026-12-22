@@ -4,7 +4,11 @@ import type { SessionCommandDelta } from '../../ports/session-repository'
 import type { SessionFolder, SessionHeader, SessionMeta, SessionMetaPage, SessionMetaRecord } from '../../types'
 import { describeError } from '../../utils/describe-error'
 
-export type SessionDeleteOperation = 'session deletion' | 'bulk session deletion' | 'stale session meta cleanup'
+export type SessionDeleteOperation =
+  | 'session deletion'
+  | 'bulk session deletion'
+  | 'stale session meta cleanup'
+  | 'sync deletion'
 
 export type SessionApplicationEvent =
   | {
@@ -36,7 +40,11 @@ export type SessionApplicationEvent =
   | {
       type: 'session-deleted'
       ids: string[]
+      /** Recovery copies of these chats remain, so files they refer to must stay. */
+      bySync?: boolean
     }
+  /** Sync replaced or created the whole chat below the service: drop everything read from it. */
+  | { type: 'session-synced'; sessionId: string }
   | {
       type: 'session-folders-changed'
       folders: SessionFolder[]

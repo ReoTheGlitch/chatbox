@@ -1,7 +1,7 @@
-import type { SessionCopyRequest, SessionThreadCopyRequest } from '../../ports/session-row-repository'
-import { SessionStorageBusyError, type SessionHeaderRead, type SessionRepositoryPort } from '../../ports'
-import type { SessionCommand, SessionCommandDelta } from '../../ports/session-repository'
+import { type SessionHeaderRead, type SessionRepositoryPort, SessionStorageBusyError } from '../../ports'
 import type { SessionMessageDerivedWriteResult } from '../../ports/session-message-source'
+import type { SessionCommand, SessionCommandDelta } from '../../ports/session-repository'
+import type { SessionCopyRequest, SessionThreadCopyRequest } from '../../ports/session-row-repository'
 import type { SessionTextTokenResult, SessionTextTokenWriteResult } from '../../ports/session-text-tokens'
 import type { Message, SessionHeader, SessionMeta, SessionMetaRecord } from '../../types'
 import type { SessionMessageDerivedPatch } from './message-derived-data'
@@ -22,6 +22,12 @@ export interface SessionCommandWriteOptions {
   expectedRevision?: number
   onPersisted?: (header: SessionHeader) => void
   clearRecoveryArchive?: boolean
+}
+
+/** List position of a chat that reached this device without being created here. */
+export interface SessionExternalOrder {
+  sortOrder: number
+  createdAt: number
 }
 
 export class SessionNotFoundError extends Error {
@@ -189,6 +195,21 @@ export class SessionWriteCoordinator {
   ): Promise<SessionTextTokenWriteResult> {
     if (this.unavailable.has(sessionId)) return Promise.resolve({ sessionId, results: [] })
     return this.enqueue(sessionId, () => this.repository.acceptSessionTextTokenResults(sessionId, results))
+  }
+
+  /**
+   * Runs a writer that publishes rows itself (LAN sync) in turn with the writes of this chat. It takes the
+   * storage lock through `projectSessionMetadata`; it may also write a chat that was deleted here.
+   */
+  runExternalWrite<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+    return this.enqueue(sessionId, operation, true)
+  }
+
+  /** Only inside `runExternalWrite`, and not while it holds the storage lock. */
+  projectExternalWrite(sessionId: string, order?: SessionExternalOrder): Promise<SessionMetaProjection> {
+    this.unavailable.delete(sessionId)
+    if (order) this.creationOrder.set(sessionId, order)
+    return this.projectMeta(sessionId)
   }
 
   delete(sessionId: string, operation: () => Promise<void>): Promise<void> {

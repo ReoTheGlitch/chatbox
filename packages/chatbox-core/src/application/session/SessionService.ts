@@ -316,6 +316,11 @@ export class SessionService {
     await this.publishListReset({ visible: true, archived: true })
   }
 
+  /** Rereads both chat lists after entries changed below this service. */
+  async refreshSessionLists(): Promise<void> {
+    await this.publishListReset({ visible: true, archived: true })
+  }
+
   /**
    * Applies `update` to the current folder list and returns the resulting
    * list; `null` leaves it unchanged. Folder writes run one at a time, so

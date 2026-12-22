@@ -1,7 +1,7 @@
-import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
-import type { SessionRowStorePort } from '@chatbox/core/ports'
+import type { SessionRowStorePort, SessionSyncStorePort } from '@chatbox/core/ports'
 import type { AnalyticsEventParams } from '@shared/analytics'
 import type { ElectronIPC } from '@shared/electron-types'
+import type { FileEditRequest, FileEditResult } from '@shared/file-edits'
 import type {
   SandboxExecLanguage,
   SandboxExecResult,
@@ -48,7 +48,7 @@ export default class DesktopPlatform implements Platform {
   private _sessionAttachmentRagController?: DesktopSessionAttachmentRagController
   private _imageGenerationStorage: ImageGenerationStorage | null = null
   private _sessionMetaStorage: SessionMetaStorage | null = null
-  private _sessionRowStore: SessionRowStorePort | null = null
+  private _sessionRowStore: IndexedDBSessionRowStore | null = null
 
   public ipc: ElectronIPC
   constructor(ipc: ElectronIPC) {
@@ -394,6 +394,14 @@ export default class DesktopPlatform implements Platform {
   }
 
   public getSessionRowStore(): SessionRowStorePort {
+    return this.rowStore()
+  }
+
+  public getSessionSyncStore(): SessionSyncStorePort {
+    return this.rowStore().sync
+  }
+
+  private rowStore(): IndexedDBSessionRowStore {
     if (!this._sessionRowStore) {
       this._sessionRowStore = new IndexedDBSessionRowStore()
     }

@@ -2073,6 +2073,7 @@
   "This backup is compatible with Chatbox 1.22 or later.": "Эта резервная копия совместима с Chatbox 1.22 и новее.",
   "This backup preserves legacy conversation branches alongside large conversations. Import it with this version of Chatbox or later.": "Эта резервная копия содержит ветви старых бесед и большие беседы. Импортируйте её в этой или более новой версии Chatbox.",
   "This browser does not support streaming downloads, so the backup was buffered before saving.": "Этот браузер не поддерживает потоковую загрузку, поэтому резервная копия была временно сохранена в памяти перед сохранением.",
+  "This chat changed through sync, so your change was not saved. Copy your text, then open it again.": "This chat changed through sync, so your change was not saved. Copy your text, then open it again.",
   "This chat failed to open": "Не удалось открыть этот чат",
   "This chat has downloadable files generated in the sandbox. Deleting it will permanently remove those files.": "В этом чате есть загружаемые файлы, созданные в песочнице. При удалении эти файлы будут безвозвратно удалены.",
   "This chat is no longer available.": "Этот чат больше недоступен.",

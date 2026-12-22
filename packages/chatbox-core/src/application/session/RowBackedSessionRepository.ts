@@ -1054,6 +1054,13 @@ export class RowBackedSessionRepository implements SessionRowRepositoryPort {
     })
   }
 
+  /** For a chat sync deleted. The caller holds the chat's write lock. */
+  async discardSessionRecord(sessionId: string): Promise<void> {
+    await this.records.removeRecord(sessionId)
+    this.verifiedResourceLibraries.delete(sessionId)
+    this.publishedSessions.delete(sessionId)
+  }
+
   async getAllSessionIds(): Promise<string[]> {
     await this.initialize()
     const [records, rows] = await Promise.all([this.records.listIds(), this.rows.listSessionIds()])

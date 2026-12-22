@@ -2073,6 +2073,7 @@
   "This backup is compatible with Chatbox 1.22 or later.": "此備份相容於 Chatbox 1.22 及更新版本。",
   "This backup preserves legacy conversation branches alongside large conversations. Import it with this version of Chatbox or later.": "此備份同時包含舊版對話分支與大型對話，請使用目前版本或更新版本的 Chatbox 匯入。",
   "This browser does not support streaming downloads, so the backup was buffered before saving.": "此瀏覽器不支援串流下載，因此備份會先在記憶體中緩衝後再儲存。",
+  "This chat changed through sync, so your change was not saved. Copy your text, then open it again.": "This chat changed through sync, so your change was not saved. Copy your text, then open it again.",
   "This chat failed to open": "此對話無法開啟",
   "This chat has downloadable files generated in the sandbox. Deleting it will permanently remove those files.": "此對話包含沙箱產生的可下載檔案，刪除後這些檔案將被永久移除。",
   "This chat is no longer available.": "該對話已不存在。",
