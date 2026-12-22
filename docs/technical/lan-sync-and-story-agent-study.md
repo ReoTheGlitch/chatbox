@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: phase 1, the [Android app](./android-app.md), is built. Sync and the story features are still proposals: nothing described under "Proposed" exists in the code yet.
+> Status: phase 1, the [Android app](./android-app.md), is built and works on an emulator; a physical phone is still to be tested. Sync and the story features are still proposals: nothing described under "Proposed" exists in the code yet.
 
 Two questions: how to sync chats between a PC and phones on the local network, and how to give the app useful agent abilities for roleplay (RP) and fiction writing.
 

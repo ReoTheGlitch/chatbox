@@ -68,7 +68,7 @@ The UI calls plugins whose native source is not in the open repository. This for
 | Update check | Off in phone builds. It sends an installation ID to Chatbox's server and only knows the official app |
 | Android cloud backup and phone-to-phone transfer | Excluded, so chats and API keys are not copied to a Google account. Use the app's own backup before changing phones |
 | System log | Off. Capacitor's debug logging would copy chat text into the phone's log |
-| Plain HTTP | Allowed, so the app can reach model servers on the local network, such as Ollama. Use `https://` for anything on the internet: Android will not block an `http://` address. `http://` model requests are sent natively, whether or not the provider's network compatibility option is on, because the page cannot fetch them. Covered by unit tests only; known limit: a non-streaming native request cannot be cancelled once sent |
+| Plain HTTP | Allowed, so the app can reach model servers on the local network, such as Ollama. Use `https://` for anything on the internet: Android will not block an `http://` address. `http://` model requests are sent natively, whether or not the provider's network compatibility option is on, because the page cannot fetch them. Known limit: a non-streaming native request cannot be cancelled once sent |
 
 The app still contacts Chatbox's servers for its remote configuration and for Chatbox AI features. The desktop build still contains the analytics code; its setting is under Settings, Advanced.
 
@@ -82,7 +82,22 @@ The app still contacts Chatbox's servers for its remote configuration and for Ch
 | `pnpm build:android` on Linux, start to finish | Passed |
 | Debug and release APK, the release one signed with a throwaway key | Built, 39 MB and 36 MB; backup is off and permissions are as expected |
 
-Not tested yet: running the app on an emulator or a phone, chatting, surviving a restart, exports, dictation, and building on Windows or macOS.
+| Full unit suite | 10,628 passed. Failures: tests that need the Electron binary, which was not installed, and two in `lmstudio.test.ts` that also fail without these changes. One test timed out under load and passes alone |
+| Android 14 emulator: install, update over an older build, start | Passed; saved provider and chats kept |
+| Emulator: chat with an OpenAI-compatible test server over plain HTTP, default provider settings | Passed; the reply streams in |
+| Emulator: force-stop after the reply is saved, then reopen | Passed; all messages on screen and in the database |
+| Emulator: force-stop before the reply is saved | The reply is lost, the user's message stays, and the empty reply is cleaned up |
+
+The emulator had no hardware acceleration and was far slower than a phone, so the test setup was adjusted. The app file was not changed for it:
+
+- The emulator's WebView crashed even on an empty page, so a patched copy of that WebView was used.
+- Animations were off, and the app's 30-second reply limit was lengthened in the running page.
+
+Not tested yet: a physical phone, a real provider, exports, dictation, audio uploads over HTTP, a reply interrupted midway through a long stream, and building on Windows or macOS.
+
+### Saving replies
+
+The app saves a reply every two seconds while it streams, and again at the end. Text shown since the last save is lost if Android kills the app. On the emulator the final save took up to 26 seconds; the time on a real phone has not been measured. Sync must only send replies that are saved.
 
 ## Decisions
 
@@ -94,3 +109,4 @@ Not tested yet: running the app on an emulator or a phone, chatting, surviving a
 | 2026-12-22 | No online speech fallback | Dictated text would leave the phone |
 | 2026-12-22 | Signing key supplied by the owner | The repository is public |
 | 2026-12-22 | SIM and display-density changes do not restart the screen | Android restarted the app twice while the emulator's SIM came up; on a phone that would cut off a reply |
+| 2026-12-22 | Plain-HTTP model requests always go native | The page cannot fetch them, and the compatibility option that worked around it is easy to miss |
