@@ -80,6 +80,7 @@ import {
   validateMessageRow,
   validateThreadRow,
 } from './session-row-sql-encoding'
+import { SESSION_SYNC_SCHEMA_SQL, SqlSessionSyncStore } from './session-row-sync-sql'
 import { createSqlRowWriter } from './session-row-transfer-sql'
 import {
   createTextTokenSource,
@@ -183,6 +184,18 @@ interface SessionIdRecord {
   session_id: string
 }
 
+/** Where rows are read from: the live tables, or one recovery copy. */
+interface RowSource {
+  threads: string
+  messages: string
+  key: 'session_id' | 'recovery_id'
+}
+const LIVE_ROWS: RowSource = { threads: 'session_threads', messages: 'session_messages', key: 'session_id' }
+const RECOVERY_ROWS: RowSource = {
+  threads: 'session_sync_recovery_threads',
+  messages: 'session_sync_recovery_messages',
+  key: 'recovery_id',
+}
 const DELETE_SESSION_THREADS_SQL = 'DELETE FROM session_threads WHERE session_id = ?'
 const DELETE_SESSION_MESSAGES_SQL = 'DELETE FROM session_messages WHERE session_id = ?'
 const GUARD_REVISION_EXHAUSTION_SQL =
@@ -261,16 +274,21 @@ function messageRecordEstimatedJsonBytes(prefix = ''): string {
 const MESSAGE_RECORD_ESTIMATED_JSON_BYTES = messageRecordEstimatedJsonBytes()
 // Carry the cumulative budget through recursion so a wide row stops lookahead
 // before traversing the remainder of the requested window.
-function selectMessagePageSql(hasCursor: boolean, bounded = true, threadOnly = false): string {
+function selectMessagePageSql(
+  hasCursor: boolean,
+  bounded = true,
+  threadOnly = false,
+  source: RowSource = LIVE_ROWS
+): string {
   if (!bounded) {
-    return `SELECT ${MESSAGE_COLUMNS} FROM session_messages
-      WHERE session_id = ?${threadOnly ? ' AND thread_id = ?' : ''}${hasCursor ? ' AND (thread_id, siblingOrder, message_id) > (?, ?, ?)' : ''}
+    return `SELECT ${MESSAGE_COLUMNS} FROM ${source.messages}
+      WHERE ${source.key} = ?${threadOnly ? ' AND thread_id = ?' : ''}${hasCursor ? ' AND (thread_id, siblingOrder, message_id) > (?, ?, ?)' : ''}
       ORDER BY thread_id, siblingOrder, message_id LIMIT ?`
   }
   return `WITH page AS (
     SELECT ${MESSAGE_COLUMNS}
-    FROM session_messages
-    WHERE session_id = ?${threadOnly ? ' AND thread_id = ?' : ''}${hasCursor ? ' AND (thread_id, siblingOrder, message_id) > (?, ?, ?)' : ''}
+    FROM ${source.messages}
+    WHERE ${source.key} = ?${threadOnly ? ' AND thread_id = ?' : ''}${hasCursor ? ' AND (thread_id, siblingOrder, message_id) > (?, ?, ?)' : ''}
     ORDER BY thread_id, siblingOrder, message_id
     LIMIT ?
   ), sized AS (
@@ -291,9 +309,9 @@ const SELECT_MESSAGE_REFS_BY_STATUS_SQL =
   'SELECT session_id, thread_id, message_id FROM session_messages WHERE status = ? ORDER BY session_id, thread_id, message_id'
 const SELECT_SESSION_REVISION_SQL =
   'SELECT revision AS commit_revision FROM session_row_heads WHERE session_id = ? LIMIT 1'
-const SELECT_MESSAGE_PAYLOAD_SLICE_SQL = `SELECT typeof(message_json) AS value_type,
+const selectMessagePayloadSliceSql = (table: string) => `SELECT typeof(message_json) AS value_type,
   length(message_json) AS value_length, substr(message_json, ?, ?) AS value
-  FROM session_messages WHERE payload_id = ? LIMIT 1`
+  FROM ${table} WHERE payload_id = ? LIMIT 1`
 const PAYLOAD_READ_RESPONSE_BUDGET = 384 * 1024
 const PAYLOAD_READ_REQUEST_BUDGET = 384 * 1024
 const PAYLOAD_READ_BATCH_MESSAGES = 768
@@ -360,19 +378,19 @@ function isSafeAsciiPayload(value: string): boolean {
   return /^[\x20-\x7e]*$/.test(value) && !/[<>&/='`]/.test(value)
 }
 
-function selectMessagePayloadsSql(count: number, ascii = false, bounded = true): string {
+function selectMessagePayloadsSql(count: number, ascii = false, bounded = true, table = LIVE_ROWS.messages): string {
   const requested = `WITH requested(payload_id, request_index) AS (VALUES ${Array.from({ length: count }, (_, index) => `(?, ${index})`).join(', ')})`
   if (!bounded)
     return `${requested}
     SELECT request_index AS i, message_json AS v, 0 AS x
-    FROM session_messages JOIN requested USING(payload_id) ORDER BY request_index`
+    FROM ${table} JOIN requested USING(payload_id) ORDER BY request_index`
   return `${requested}, bodies AS (
     SELECT request_index, message_json,
       SUM(CASE WHEN typeof(message_json) = 'text'
         THEN ${ascii ? sqlPayloadJsonStringBytes('message_json') : '6 * length(CAST(message_json AS BLOB))'} + ${PAYLOAD_RESPONSE_OVERHEAD}
         ELSE ${PAYLOAD_READ_RESPONSE_BUDGET + 1} END) OVER () AS response_bytes,
       ROW_NUMBER() OVER (ORDER BY request_index) AS row_number
-    FROM session_messages JOIN requested USING(payload_id)
+    FROM ${table} JOIN requested USING(payload_id)
   )
   SELECT CASE WHEN response_bytes <= ${PAYLOAD_READ_RESPONSE_BUDGET} THEN request_index END AS i,
     CASE WHEN response_bytes <= ${PAYLOAD_READ_RESPONSE_BUDGET} THEN message_json END AS v,
@@ -534,6 +552,7 @@ export class SqlSessionRowStore implements SessionRowStorePort {
   private readonly commitRecords = new SqlCommitRecordCache()
   private readonly sessionsWithTextTokens = new Set<string>()
   private initializePromise: Promise<void> | null = null
+  private syncStore: SqlSessionSyncStore | null = null
   private readonly boundedReads: boolean
 
   private readonly database: SessionRowSqlDatabase
@@ -565,7 +584,8 @@ export class SqlSessionRowStore implements SessionRowStorePort {
               SESSION_TRANSCRIPT_SCHEMA_SQL +
               SESSION_TOKEN_CACHE_SQL +
               SESSION_ROW_PROJECTION_SCHEMA_SQL +
-              SESSION_RESOURCE_LIBRARY_SCHEMA_SQL
+              SESSION_RESOURCE_LIBRARY_SCHEMA_SQL +
+              SESSION_SYNC_SCHEMA_SQL
           )
         )
         .catch((error: unknown) => {
@@ -574,6 +594,45 @@ export class SqlSessionRowStore implements SessionRowStorePort {
         })
     }
     return this.initializePromise
+  }
+
+  /** The LAN sync store over the same database. */
+  get sync(): SqlSessionSyncStore {
+    this.syncStore ??= new SqlSessionSyncStore({
+      database: this.database,
+      initialize: () => this.initialize(),
+      readSnapshot: (sessionId) => this.readSnapshot(sessionId),
+      readRecoveryRows: (recoveryId, sessionId) => this.readRecoveryRows(recoveryId, sessionId),
+      invalidate: (sessionId) => {
+        this.linksCache.invalidate(sessionId)
+        this.commitRecords.invalidate(sessionId)
+      },
+    })
+    return this.syncStore
+  }
+
+  private async readRecoveryRows(recoveryId: string, sessionId: string) {
+    const metadata = await this.readPages<ThreadMetadataRecord>(
+      `SELECT ${threadMetadataColumns(this.boundedReads)} FROM ${RECOVERY_ROWS.threads} WHERE recovery_id = ? ORDER BY threadOrder, thread_id LIMIT ? OFFSET ?`,
+      recoveryId,
+      THREAD_PAGE_SIZE
+    )
+    const threads = await this.readThreadRecords(metadata, this.boundedReads, RECOVERY_ROWS, recoveryId)
+    const messageRecords = await this.readMessageRecords(recoveryId, RECOVERY_ROWS)
+    const messages = await this.readMessagePayloads(
+      messageRecords,
+      toMessageRow,
+      null,
+      sessionId,
+      undefined,
+      RECOVERY_ROWS
+    )
+    const active = threads.find((thread) => Number(thread.threadOrder) === -1)
+    if (!active?.session_record_json) throw new Error(`recovery copy of ${sessionId} has no session record`)
+    return {
+      session: JSON.parse(active.session_record_json) as SessionRecordV2,
+      rows: { sessionId, threads: threads.map(toThreadRow), messages },
+    }
   }
 
   private transcriptReader(sessionId: string) {
@@ -1380,16 +1439,16 @@ export class SqlSessionRowStore implements SessionRowStorePort {
     }
   }
 
-  private async readMessageRecords(sessionId: string): Promise<MessageRecord[]> {
+  private async readMessageRecords(id: string, source: RowSource = LIVE_ROWS): Promise<MessageRecord[]> {
     const records: MessageRecord[] = []
     let cursor: MessageRecord | undefined
     for (;;) {
-      const params: SessionRowSqlBindValue[] = [sessionId]
+      const params: SessionRowSqlBindValue[] = [id]
       if (cursor) params.push(cursor.thread_id, cursor.siblingOrder, cursor.message_id)
       params.push(MESSAGE_PAGE_MAX_ROWS)
       if (this.boundedReads) params.push(MESSAGE_PAGE_RESPONSE_BUDGET)
       const page = await this.database.query<MessageRecord>(
-        selectMessagePageSql(cursor !== undefined, this.boundedReads),
+        selectMessagePageSql(cursor !== undefined, this.boundedReads, false, source),
         params
       )
       if (page.length === 0) return records
@@ -1402,7 +1461,9 @@ export class SqlSessionRowStore implements SessionRowStorePort {
     record: ThreadMetadataRecord,
     column: 'name' | 'compaction_points_json' | 'session_prompt_context_snapshot_json' | 'session_record_json',
     length: number | null,
-    bounded = this.boundedReads
+    bounded = this.boundedReads,
+    source: RowSource = LIVE_ROWS,
+    sourceId = record.session_id
   ): Promise<string | null> {
     const inline = record[`${column}_inline`]
     if (!bounded) {
@@ -1426,8 +1487,8 @@ export class SqlSessionRowStore implements SessionRowStorePort {
     let value = ''
     for (let offset = 1; offset <= length; offset += THREAD_TEXT_SLICE_CHARACTERS) {
       const rows = await this.database.query<TextSliceRecord>(
-        `SELECT substr(${column}, ?, ?) AS value FROM session_threads WHERE session_id = ? AND thread_id = ? LIMIT 1`,
-        [offset, THREAD_TEXT_SLICE_CHARACTERS, record.session_id, record.thread_id]
+        `SELECT substr(${column}, ?, ?) AS value FROM ${source.threads} WHERE ${source.key} = ? AND thread_id = ? LIMIT 1`,
+        [offset, THREAD_TEXT_SLICE_CHARACTERS, sourceId, record.thread_id]
       )
       if (rows.length !== 1 || typeof rows[0].value !== 'string') {
         throw new Error(`thread ${record.thread_id} ${column} slice is missing`)
@@ -1442,27 +1503,29 @@ export class SqlSessionRowStore implements SessionRowStorePort {
 
   private async readThreadRecords(
     records: ThreadMetadataRecord[],
-    bounded = this.boundedReads
+    bounded = this.boundedReads,
+    source: RowSource = LIVE_ROWS,
+    sourceId?: string
   ): Promise<ThreadRecord[]> {
     const hydrated: ThreadRecord[] = []
     for (const record of records) {
+      const text = (
+        column: 'name' | 'compaction_points_json' | 'session_prompt_context_snapshot_json' | 'session_record_json',
+        length: number | null
+      ) =>
+        this.readThreadText(
+          record,
+          column,
+          length === null ? null : Number(length),
+          bounded,
+          source,
+          sourceId ?? record.session_id
+        )
       const [name, compactionPoints, promptSnapshot, sessionRecord] = await Promise.all([
-        this.readThreadText(record, 'name', record.name_length === null ? null : Number(record.name_length), bounded),
-        this.readThreadText(record, 'compaction_points_json', Number(record.compaction_points_json_length), bounded),
-        this.readThreadText(
-          record,
-          'session_prompt_context_snapshot_json',
-          record.session_prompt_context_snapshot_json_length === null
-            ? null
-            : Number(record.session_prompt_context_snapshot_json_length),
-          bounded
-        ),
-        this.readThreadText(
-          record,
-          'session_record_json',
-          record.session_record_json_length === null ? null : Number(record.session_record_json_length),
-          bounded
-        ),
+        text('name', record.name_length),
+        text('compaction_points_json', record.compaction_points_json_length),
+        text('session_prompt_context_snapshot_json', record.session_prompt_context_snapshot_json_length),
+        text('session_record_json', record.session_record_json_length),
       ])
       if (compactionPoints === null) {
         throw new Error(`thread ${record.thread_id} compaction points are missing`)
@@ -1512,11 +1575,11 @@ export class SqlSessionRowStore implements SessionRowStorePort {
     return message as Message
   }
 
-  private async readLargePayload(record: MessagePayloadRecord): Promise<string> {
+  private async readLargePayload(record: MessagePayloadRecord, table: string): Promise<string> {
     const parts: string[] = []
     let length: number | undefined
     for (let offset = 1; length === undefined || offset <= length; offset += PAYLOAD_SLICE_CHARACTERS) {
-      const rows = await this.database.query<PayloadSliceRecord>(SELECT_MESSAGE_PAYLOAD_SLICE_SQL, [
+      const rows = await this.database.query<PayloadSliceRecord>(selectMessagePayloadSliceSql(table), [
         offset,
         PAYLOAD_SLICE_CHARACTERS,
         record.payload_id,
@@ -1550,7 +1613,8 @@ export class SqlSessionRowStore implements SessionRowStorePort {
     project: (record: Record, message: Message) => Result,
     sources: { [messageId: string]: SessionTextTokenSource } | null,
     sessionId: string,
-    knownMessages?: ReadonlyMap<string, Message>
+    knownMessages?: ReadonlyMap<string, Message>,
+    source: RowSource = LIVE_ROWS
   ): Promise<Result[]> {
     const missing = knownMessages ? records.filter((record) => !knownMessages.has(record.message_id)) : records
     const payloads = new Map<string, string>()
@@ -1598,12 +1662,12 @@ export class SqlSessionRowStore implements SessionRowStorePort {
 
       if (batch.length === 0) {
         const record = missing[cursor]
-        payloads.set(record.payload_id, await this.readLargePayload(record))
+        payloads.set(record.payload_id, await this.readLargePayload(record, source.messages))
         cursor += 1
         continue
       }
       const wireChunks = await this.database.query<SelectedPayloadWireRecord>(
-        selectMessagePayloadsSql(batch.length, ascii, this.boundedReads),
+        selectMessagePayloadsSql(batch.length, ascii, this.boundedReads, source.messages),
         batch.map((record) => record.payload_id)
       )
       if (wireChunks.some((chunk) => chunk.x === 1)) {

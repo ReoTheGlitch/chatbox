@@ -39,6 +39,7 @@ export {
   validateMessageRow,
   validateThreadRow,
 } from './session-row-sql-encoding'
+export { SESSION_SYNC_SCHEMA_SQL, SqlSessionSyncStore } from './session-row-sync-sql'
 export { stagedMetadataStatements } from './session-row-transfer-sql'
 export { textTokenCleanupStatement } from './session-text-token-sql'
 export * from './session-thread-page'

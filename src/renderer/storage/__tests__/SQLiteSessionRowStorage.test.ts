@@ -10,6 +10,7 @@ import {
 } from '../../../../packages/chatbox-core/src/persistence/node-sqlite.test-support'
 import { SESSION_RESOURCE_LIBRARY_SCHEMA_SQL } from '../../../../packages/chatbox-core/src/persistence/session-resource-library-sql'
 import { SESSION_ROW_PROJECTION_SCHEMA_SQL } from '../../../../packages/chatbox-core/src/persistence/session-row-projection-sql'
+import { SESSION_SYNC_SCHEMA_SQL } from '../../../../packages/chatbox-core/src/persistence/session-row-sync-sql'
 import { SESSION_TEXT_TOKEN_SCHEMA_SQL } from '../../../../packages/chatbox-core/src/persistence/session-text-token-sql'
 import { SESSION_TOKEN_CACHE_SQL } from '../../../../packages/chatbox-core/src/persistence/session-token-cache-sql'
 import {
@@ -186,7 +187,8 @@ describe('SQLiteSessionRowStore', () => {
         SESSION_TRANSCRIPT_SCHEMA_SQL +
         SESSION_TOKEN_CACHE_SQL +
         SESSION_ROW_PROJECTION_SCHEMA_SQL +
-        SESSION_RESOURCE_LIBRARY_SCHEMA_SQL
+        SESSION_RESOURCE_LIBRARY_SCHEMA_SQL +
+        SESSION_SYNC_SCHEMA_SQL
       )
         .replace(/\s+/g, ' ')
         .trim()

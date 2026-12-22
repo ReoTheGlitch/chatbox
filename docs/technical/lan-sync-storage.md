@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: the port, an in-memory store and its contract tests exist. IndexedDB (desktop and web) implements it; SQLite (Android) is in progress. The app does not use it yet. Part of step 2 of the [design](./lan-sync-design.md).
+> Status: the port, an in-memory store and its contract tests exist. IndexedDB (desktop and web) and SQLite (Android) implement it. The app does not use it yet. Part of step 2 of the [design](./lan-sync-design.md).
 
 The storage side of sync runs the plans made by the merge rules. Interface and exact semantics: `packages/chatbox-core/src/ports/session-sync-store.ts`.
 
@@ -73,10 +73,24 @@ Code: `src/renderer/storage/session-row-idb-sync.ts`, reached as `IndexedDBSessi
 
 Tests on a simulated IndexedDB: the contract suite; an abort at every single write of replace, delete, keep and import; a sync write racing a normal save; a 9 MB chat; and an upgrade from the previous schema with data, then opening it with that schema again. Not tested: a real browser or Electron, a real older release opening the upgraded database, several tabs during the upgrade, a full disk, and how long the new index takes on a large database.
 
+## SQLite
+
+Code: `packages/chatbox-core/src/persistence/session-row-sync-sql.ts`, reached as `SQLiteSessionRowStore.sync`.
+
+- Tables are added with `CREATE TABLE IF NOT EXISTS`: records, one row per history, merged and head ID, recovery copies (as rows), the journal, and two staging tables. Existing rows are not changed.
+- Replacement rows and ID differences are staged first. The publishing batch starts with statements that fail if the revision or record token moved, and copies everything else inside the database, so it stays below the 480 KiB bridge limit.
+- If the bridge reports an error after the commit went through, the new record token shows it and the save counts as done. If that check fails too, the outcome is unknown and the error is reported; the next sync reads the real state.
+- Leftovers of a crash during staging are invisible and are removed at startup once they are a day old. This covers sync writes only.
+- `listChats` is one query, not paged. As on IndexedDB, damage limited to history or merged IDs shows only when the chat is read.
+- `replace` refuses rows with a broken selected path, on both databases. The in-memory store does not.
+- `readRecovery` fails for a copy whose rows were already damaged when they were copied. The copy stays stored.
+
+Tests use Node's SQLite and the Android storage class over a simulated bridge: the contract suite on both; an upgrade from the previous schema with data; a commit reported as failed; a chat over 1 MiB with 25,000 history entries, with every bridge call checked against the limit. Not tested: a real Android device or the real plugin, a process killed during a write, full storage, 200,000 history entries. The existing database salvage does not cover the sync tables.
+
 ## Tested and not tested
 
 The contract suite (`ports/testing/session-sync-store-contract.ts`) runs against the in-memory store: failed publishes, stale revision or token, deletion states, recovery, journal, long history, chats over 1 MiB, unicode, import effects and `checkedRevision`. Deliberately broken stores made it fail.
 
 At 200,000 history and merged entries, one record is 14 MB as JSON; on the build machine validation took about 160 ms and planning a clash about 430 ms.
 
-Not tested: SQLite, real devices, real kills or full storage. The requirements that listing reads no histories and runs no query per chat cannot be checked by the contract tests.
+Not tested: real devices, real kills or full storage. The requirements that listing reads no histories and runs no query per chat cannot be checked by the contract tests.

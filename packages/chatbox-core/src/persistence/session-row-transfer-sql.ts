@@ -127,7 +127,7 @@ export async function createSqlRowWriter(
   inputCommit: SessionRowCommit,
   expectedRevision: number | null,
   createId: () => string = uuid
-): Promise<SessionRowWriter> {
+): Promise<SessionRowWriter & { stage(): Promise<SessionRowSqlStatement[]> }> {
   const commit = structuredClone(inputCommit)
   const sessionId = commit.record.id
   if (
@@ -189,6 +189,30 @@ export async function createSqlRowWriter(
       params: [mutation, Date.now()],
     },
   ])
+  /** Completes the hidden rows and returns the statements that replace the live rows with them. */
+  const stage = async (): Promise<SessionRowSqlStatement[]> => {
+    await guard(flush)
+    try {
+      await projectSelectedPaths(database, mutation, commit, messageCount)
+    } catch (error) {
+      failed = true
+      throw error
+    }
+    return [
+      { sql: 'DELETE FROM session_threads WHERE session_id=?', params: [sessionId] },
+      { sql: 'DELETE FROM session_messages WHERE session_id=?', params: [sessionId] },
+      ...(['threads', 'messages'] as const).map((table) => ({
+        sql: `INSERT INTO session_${table}(${columns[table]}) SELECT ${columns[table]} FROM session_${table}_staging WHERE mutation_id=? AND session_id=?`,
+        params: [mutation, sessionId],
+      })),
+      {
+        sql: 'INSERT OR REPLACE INTO session_row_heads(session_id,revision,mutation_id) VALUES (?,?,?)',
+        params: [sessionId, commit.revision, mutation],
+      },
+      textTokenCleanupStatement(sessionId),
+      invalidateResourceLibraryStatement(sessionId),
+    ]
+  }
   return {
     async appendThread(thread: ThreadRow) {
       check()
@@ -213,28 +237,11 @@ export async function createSqlRowWriter(
       await append(statements())
       messageCount += 1
     },
+    stage,
     async publish() {
-      await guard(flush)
+      const publication = await stage()
       try {
-        await projectSelectedPaths(database, mutation, commit, messageCount)
-        await database.executeBatch(
-          [
-            { sql: 'DELETE FROM session_threads WHERE session_id=?', params: [sessionId] },
-            { sql: 'DELETE FROM session_messages WHERE session_id=?', params: [sessionId] },
-            ...(['threads', 'messages'] as const).map((table) => ({
-              sql: `INSERT INTO session_${table}(${columns[table]}) SELECT ${columns[table]} FROM session_${table}_staging WHERE mutation_id=? AND session_id=?`,
-              params: [mutation, sessionId],
-            })),
-            {
-              sql: 'INSERT OR REPLACE INTO session_row_heads(session_id,revision,mutation_id) VALUES (?,?,?)',
-              params: [sessionId, commit.revision, mutation],
-            },
-            textTokenCleanupStatement(sessionId),
-            invalidateResourceLibraryStatement(sessionId),
-            ...cleanup,
-          ],
-          { sessionId, mode: 'local-diff', expectedRevision }
-        )
+        await database.executeBatch([...publication, ...cleanup], { sessionId, mode: 'local-diff', expectedRevision })
         published = true
       } catch (error) {
         const [head] = await database.query<{ mutation_id: string; revision: number }>(
