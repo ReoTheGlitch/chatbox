@@ -16,3 +16,4 @@ export {
   type SyncSkip,
   type SyncSkipReason,
 } from './protocol'
+export * from './recovery'

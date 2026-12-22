@@ -1,0 +1,118 @@
+/** Creates the controller that fits this device and keeps it for the screens. */
+import { App } from '@capacitor/app'
+import { rendererApplication } from '@/app/renderer-application'
+import platform from '@/platform'
+import type { LanSyncClientController } from './client-controller'
+import type { LanSyncHostController } from './host-controller'
+import { lanSyncStore } from './lan-sync-store'
+import { lanSyncPlatform } from './support'
+
+let host: LanSyncHostController | null = null
+let client: LanSyncClientController | null = null
+let started: Promise<void> | null = null
+
+export const getLanSyncHost = () => host
+export const getLanSyncClient = () => client
+
+async function createAccess() {
+  const { createSyncChatAccess } = await import('./sync-chat-access')
+  return createSyncChatAccess(platform.getSessionSyncStore())
+}
+
+async function startHost(): Promise<void> {
+  const api = window.electronAPI
+  if (!api?.onLanSyncRequest) return
+  const { createLanSyncHostController } = await import('./host-controller')
+  host = createLanSyncHostController({
+    invoke: (channel, ...args) => api.invoke(channel, ...args),
+    onRequest: (callback) => api.onLanSyncRequest(callback),
+    onState: (callback) => api.onLanSyncState(callback),
+    createHost: async () => {
+      const [{ createSyncHost }, { SYNC_STARTER_CHATS }] = await Promise.all([
+        import('@chatbox/core/sync/engine'),
+        import('./starters'),
+      ])
+      return createSyncHost({ access: await createAccess(), starters: SYNC_STARTER_CHATS })
+    },
+    storageReady: () => rendererApplication.sessions.initialize(),
+    onUnload: (callback) => {
+      window.addEventListener('pagehide', callback)
+      return () => window.removeEventListener('pagehide', callback)
+    },
+    store: lanSyncStore,
+  })
+  await host.start()
+}
+
+function appLifecycle() {
+  let active = document.visibilityState !== 'hidden'
+  const listeners = new Set<(active: boolean) => void>()
+  const set = (next: boolean) => {
+    active = next
+    for (const listener of listeners) listener(next)
+  }
+  void App.addListener('appStateChange', ({ isActive }) => set(isActive)).catch(() => {})
+  document.addEventListener('visibilitychange', () => set(document.visibilityState !== 'hidden'))
+  return {
+    isActive: () => active,
+    subscribe(listener: (active: boolean) => void) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+async function startClient(): Promise<void> {
+  const { AndroidLanSync } = await import('@/platform/android_lan_sync')
+  if (!(await AndroidLanSync.isSupported()).supported) return
+  const [{ createLanSyncClientController }, { createLanSyncPrefs }, { showDeletionQuestions }] = await Promise.all([
+    import('./client-controller'),
+    import('./prefs'),
+    import('@/components/sync/deletion-questions'),
+  ])
+  client = createLanSyncClientController({
+    plugin: AndroidLanSync,
+    createClient: async () => {
+      const [{ createSyncClient }, { SYNC_STARTER_CHATS }] = await Promise.all([
+        import('@chatbox/core/sync/engine'),
+        import('./starters'),
+      ])
+      return createSyncClient({ access: await createAccess(), starters: SYNC_STARTER_CHATS })
+    },
+    chatName: async (chatId) => {
+      await rendererApplication.sessions.initialize()
+      return (await rendererApplication.sessions.repository.meta.getById(chatId))?.name ?? null
+    },
+    events: rendererApplication.sessionEvents,
+    lifecycle: appLifecycle(),
+    deviceName: async () => (await platform.getDeviceName().catch(() => '')) || 'Android',
+    prefs: createLanSyncPrefs(window.localStorage),
+    store: lanSyncStore,
+  })
+  showDeletionQuestions(lanSyncStore)
+  await client.start()
+}
+
+/** Call after storage is initialised and the startup repair is done. */
+export function startLanSync(): Promise<void> {
+  const role = lanSyncPlatform()
+  started ??= (role === 'host' ? startHost() : role === 'client' ? startClient() : Promise.resolve()).catch((error) => {
+    console.error('Could not start LAN sync', error instanceof Error ? error.name : 'error')
+  })
+  return started
+}
+
+/** Creates a new chat from a saved earlier version and returns its id. */
+export async function restoreEarlierVersion(recoveryId: string): Promise<string> {
+  const { restoreAsNewChat } = await import('./recovery')
+  const id = await restoreAsNewChat(
+    {
+      store: platform.getSessionSyncStore(),
+      access: await createAccess(),
+      moveToTop: (sessionId) => rendererApplication.sessions.updateSessionSortOrder(sessionId, Date.now()),
+    },
+    recoveryId
+  )
+  client?.notifyChange()
+  return id
+}

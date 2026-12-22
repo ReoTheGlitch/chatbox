@@ -22,6 +22,9 @@ i18n.use(initReactI18next).init({
   },
   fallbackLng: 'en',
 
+  // Keys are whole sentences. With the default, everything before a colon is taken for a namespace and dropped.
+  nsSeparator: false,
+
   interpolation: {
     escapeValue: false,
   },

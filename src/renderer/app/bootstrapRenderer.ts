@@ -25,6 +25,7 @@ import { initRecentDirectoriesStore } from '@/stores/recentDirectoriesStore'
 import { isSessionGenerating } from '@/stores/sessionActivityStore'
 import { initSettingsStore } from '@/stores/settingsStore'
 import { initUpdateListeners } from '@/stores/updateStore'
+import { startLanSync } from '@/sync/lan-sync'
 import { repairSyncJournalAtStartup } from '@/sync/repair-sync-journal'
 import { reportError } from '@/utils/sentry'
 import { TELEMETRY_AVAILABLE } from '@/variables'
@@ -141,6 +142,8 @@ export async function bootstrapRenderer(application: RendererApplication): Promi
   initSessionPresentationBindings()
   // After the bindings, so a repaired deletion gets the same cleanup as a user deletion.
   await repairSyncJournalAtStartup()
+  // Not awaited: the app does not wait for the network.
+  void startLanSync()
 
   return settings
 }

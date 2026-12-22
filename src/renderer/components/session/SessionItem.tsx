@@ -27,10 +27,12 @@ import { switchCurrentSession } from '@/stores/session/crud'
 import { useSessionActivity } from '@/stores/sessionActivityStore'
 import * as toastActions from '@/stores/toastActions'
 import { useUIStore } from '@/stores/uiStore'
+import { isConflictCopy } from '@/sync/copies'
 import { openEditors, useOpenEditor } from '@/sync/open-editors'
 import ActionMenu, { type ActionMenuItemProps } from '../ActionMenu'
 import { AssistantAvatar } from '../common/Avatar'
 import { ScalableIcon } from '../common/ScalableIcon'
+import { CopyLabel } from '../sync/CopyLabel'
 import { useSidebarContextMenu } from './useSidebarContextMenu'
 
 const ARCHIVED_SESSION_CLEANUP_THRESHOLD = 600
@@ -347,6 +349,8 @@ function SessionItem(props: Props) {
           {session.name}
         </Text>
       )}
+
+      {!renaming && isConflictCopy(session.id) && <CopyLabel />}
 
       {activity !== 'idle' && !renaming && (
         <Box

@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12
 >
-> Status: both sides are built and tested on a computer, not yet on a phone. No screen uses them yet. Part of the [LAN sync design](./lan-sync-design.md).
+> Status: both sides are built and tested on a computer, and in the real PC app with an Android emulator, not yet on a phone. Screens: [sync screens](./lan-sync-screens.md). Part of the [LAN sync design](./lan-sync-design.md).
 
 The phone connects to the PC over HTTPS on the home network. No server on the internet is involved.
 
@@ -60,7 +60,7 @@ Code: `android/app/src/main/java/org/chatboxce/lan/sync/`, used only through `sr
 |---|---|---|
 | `@peculiar/x509`, `reflect-metadata` | MIT, Apache-2.0 | Creating the certificate |
 | `multicast-dns` | MIT | mDNS |
-| `qrcode-generator` | MIT | Drawing the QR code in the settings page (in progress) |
+| `qrcode-generator` | MIT | Drawing the QR code in the settings page |
 | `zxing-android-embedded`, ZXing `core` | Apache-2.0 | Scanning the QR code on Android |
 | `org.json` (tests only) | Public domain | Android's JSON classes in tests |
 

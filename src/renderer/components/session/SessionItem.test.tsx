@@ -85,6 +85,18 @@ describe('SessionItem', () => {
     expect(screen.getByTestId(TestId.sidebar.sessionTitle).textContent).toBe(session.name)
   })
 
+  test('labels a chat sync kept as a second copy, and no other', () => {
+    renderItem()
+    expect(screen.queryByTestId(TestId.sync.copyLabel)).toBeNull()
+    render(
+      <MantineProvider>
+        <SessionItem session={{ ...session, id: 'session-1~abc' }} selected={false} />
+      </MantineProvider>
+    )
+    expect(screen.getByTestId(TestId.sync.copyLabel).textContent).toBe('From phone')
+    expect(screen.getAllByText(session.name)).toHaveLength(2)
+  })
+
   test('renders the avatar for top-level conversations', () => {
     const { container } = renderItem()
     expect(container.querySelector('.mantine-Avatar-root')).not.toBeNull()
