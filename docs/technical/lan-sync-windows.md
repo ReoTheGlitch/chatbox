@@ -20,4 +20,4 @@ Why not `pnpm package`: in the public repository it fails. The signing script `c
 
 ## Tested
 
-Only under Wine 9 on Linux: it starts, the database module loads, the window opens, and it paired with the Android app in an emulator and sent it a chat. Not on a real Windows PC: SmartScreen, firewall, fonts, tray, voice, the command sandbox.
+Only under Wine 9 on Linux: it starts, the database module loads, the window opens, and it paired with the Android app in an emulator and sent it a chat. A later build imported a character card and showed its greeting. Wine drew no text at all in any window, because it found no usable font, so how text looks was not seen. Not on a real Windows PC: SmartScreen, firewall, fonts, tray, voice, the command sandbox.
