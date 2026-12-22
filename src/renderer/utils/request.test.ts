@@ -103,4 +103,49 @@ describe('provider API request routing', () => {
     expect(headers.get('CHATBOX-TARGET-URI')).toBe('https://provider.example/v1/models')
     expect(mocks.desktopDirectRequest).not.toHaveBeenCalled()
   })
+
+  it.each(['http://model-server.example:8000/v1/models', 'HTTP://model-server.example:8000/v1/models'])(
+    'sends mobile plain-HTTP requests natively without useProxy: %s',
+    async (url) => {
+      mocks.platform.type = 'mobile'
+      mocks.mobileRequest.mockResolvedValue(new Response('ok'))
+      const rendererFetch = vi.fn()
+      vi.stubGlobal('fetch', rendererFetch)
+
+      await apiRequest.get(url, {}, { retry: 0 })
+
+      expect(mocks.mobileRequest).toHaveBeenCalledWith(url, 'GET', expect.any(Headers), undefined, undefined)
+      expect(rendererFetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it('sends a mobile plain-HTTP streaming request natively', async () => {
+    mocks.platform.type = 'mobile'
+    mocks.mobileRequest.mockResolvedValue(new Response('data: [DONE]\n\n'))
+    const rendererFetch = vi.fn()
+    vi.stubGlobal('fetch', rendererFetch)
+    const url = 'http://model-server.example:8000/v1/chat/completions'
+
+    await apiRequest.post(url, {}, '{"stream":true}', { retry: 0 })
+
+    expect(mocks.mobileRequest).toHaveBeenCalledWith(url, 'POST', expect.any(Headers), '{"stream":true}', undefined)
+    expect(rendererFetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['mobile', 'https://provider.example/v1/models'],
+    ['mobile', '/relative/models'],
+    ['desktop', 'http://model-server.example:8000/v1/models'],
+    ['web', 'http://model-server.example:8000/v1/models'],
+  ])('keeps renderer fetch on %s for %s', async (type, url) => {
+    mocks.platform.type = type
+    const rendererFetch = vi.fn().mockResolvedValue(new Response('ok'))
+    vi.stubGlobal('fetch', rendererFetch)
+
+    await apiRequest.get(url, {}, { retry: 0 })
+
+    expect(rendererFetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: 'GET' }))
+    expect(mocks.mobileRequest).not.toHaveBeenCalled()
+    expect(mocks.desktopDirectRequest).not.toHaveBeenCalled()
+  })
 })
